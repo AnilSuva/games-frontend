@@ -226,7 +226,7 @@ test("UNO No Mercy Deck & Core Rules: Unit tests", async (t) => {
     assert.equal(state.activeActorId, "p3");
   });
 
-  await t.test("4. Wild Reverse Draw 4 in 3+ players vs 2 active players (bounces to self)", () => {
+  await t.test("4. Wild Reverse Draw 4 in 2 active players vs 3+ players (no self-bounce in 2P)", () => {
     let state = adapter.createInitialState({
       players: [
         { playerId: "p1", seat: 0 },
@@ -235,29 +235,53 @@ test("UNO No Mercy Deck & Core Rules: Unit tests", async (t) => {
     });
     const wr4: UnoCard = { id: "wr4-1", color: "wild", kind: "wild_reverse_draw4" };
     const w6: UnoCard = { id: "w6-1", color: "wild", kind: "wild_draw6" };
-    state.players[0].hand = [wr4, w6, { id: "x1", color: "red", kind: "number", number: 1 }];
-    state.players[1].hand = [{ id: "x2", color: "red", kind: "number", number: 2 }];
+    state.players[0].hand = [wr4, { id: "x1", color: "red", kind: "number", number: 1 }];
+    state.players[1].hand = [w6, { id: "x2", color: "red", kind: "number", number: 2 }];
     state.activeActorId = "p1";
 
-    // In 2 active players, Wild Reverse Draw 4 bounces +4 back onto p1!
+    // In 2 active players, Wild Reverse Draw 4 flips direction AND passes +4 directly to p2
     state = adapter.applyAction(
       state,
       { type: "PLAY_CARD", cardId: "wr4-1", chosenColor: "blue" },
       "p1"
     ).nextState;
 
-    assert.equal(state.activeActorId, "p1");
+    assert.equal(state.direction, -1);
+    assert.equal(state.activeColor, "blue");
+    assert.equal(state.activeActorId, "p2");
     assert.equal(state.pendingDrawCount, 4);
     assert.equal(state.pendingDrawMinValue, 4);
 
-    // p1 can stack Wild +6 back at p2!
+    // p2 can stack Wild +6 back onto p1!
     state = adapter.applyAction(
       state,
       { type: "PLAY_CARD", cardId: "w6-1", chosenColor: "green" },
+      "p2"
+    ).nextState;
+    assert.equal(state.activeActorId, "p1");
+    assert.equal(state.pendingDrawCount, 10);
+
+    // In 3+ active players, Wild Reverse Draw 4 reverses direction and targets the previous seat
+    let state3 = adapter.createInitialState({
+      players: [
+        { playerId: "p1", seat: 0 },
+        { playerId: "p2", seat: 1 },
+        { playerId: "p3", seat: 2 },
+      ],
+    });
+    state3.players[0].hand = [
+      { id: "wr4-3p", color: "wild", kind: "wild_reverse_draw4" },
+      { id: "x3", color: "red", kind: "number", number: 1 },
+    ];
+    state3.activeActorId = "p1";
+    state3 = adapter.applyAction(
+      state3,
+      { type: "PLAY_CARD", cardId: "wr4-3p", chosenColor: "yellow" },
       "p1"
     ).nextState;
-    assert.equal(state.activeActorId, "p2");
-    assert.equal(state.pendingDrawCount, 10);
+    assert.equal(state3.direction, -1);
+    assert.equal(state3.activeActorId, "p3");
+    assert.equal(state3.pendingDrawCount, 4);
   });
 
   await t.test("5. 7-Swap, 0-Rotate, Discard All ordering, Skip Everyone, and Wild Color Roulette", () => {
@@ -309,14 +333,30 @@ test("UNO No Mercy Deck & Core Rules: Unit tests", async (t) => {
     assert.equal(state.players[0].hand[0].id, "p3-a");
     assert.equal(state.players[2].hand[0].id, "cbk");
 
-    // p2 plays 0 -> rotates hands clockwise (p1->p2, p2->p3, p3->p1)
+    // p2 plays 0 -> enters choosing_zero_direction without auto-rotating
     assert.equal(state.activeActorId, "p2");
+    state.players[0].vulnerableToUnoCatch = true;
+    state.players[2].unoCalled = true;
     state = adapter.applyAction(state, { type: "PLAY_CARD", cardId: "c0" }, "p2").nextState;
+    assert.equal(state.phase, "choosing_zero_direction");
+    assert.equal(state.activeActorId, "p2");
+
+    // p2 chooses clockwise (1) -> rotates hands (p1->p2, p2->p3, p3->p1) without changing table direction
+    state = adapter.applyAction(
+      state,
+      { type: "CHOOSE_ZERO_DIRECTION", direction: 1 },
+      "p2"
+    ).nextState;
+    assert.equal(state.phase, "playing");
+    assert.equal(state.direction, 1);
+    assert.equal(state.activeActorId, "p3");
+    assert.equal(state.players[0].vulnerableToUnoCatch, false);
+    assert.equal(state.players[2].unoCalled, false);
     assert.equal(state.players[0].hand[0].id, "cbk"); // from p3
     assert.equal(state.players[1].hand[0].id, "p3-a"); // from p1
     assert.equal(state.players[2].hand[0].id, "p2-a"); // from p2
 
-    // Wild Color Roulette ignores Wild cards during reveal
+    // Interactive Wild Color Roulette: placer chooses color, victim draws 1-by-1 with misses kept private
     state.activeActorId = "p3";
     state.players[2].hand.push({ id: "wcr", color: "wild", kind: "wild_color_roulette" });
     state.drawPile = [
@@ -324,18 +364,41 @@ test("UNO No Mercy Deck & Core Rules: Unit tests", async (t) => {
       { id: "d-wild", color: "wild", kind: "wild_draw6" }, // popped 2nd (ignored!)
       { id: "d-miss", color: "green", kind: "number", number: 1 }, // popped 1st
     ];
-    state = adapter.applyAction(state, { type: "PLAY_CARD", cardId: "wcr" }, "p3").nextState;
-    assert.equal(state.phase, "choosing_roulette_color");
-    assert.equal(state.activeActorId, "p1");
-
     state = adapter.applyAction(
       state,
-      { type: "CHOOSE_ROULETTE_COLOR", color: "blue" },
-      "p1"
+      { type: "PLAY_CARD", cardId: "wcr", chosenColor: "blue" },
+      "p3"
     ).nextState;
-    assert.equal(state.lastRouletteReveal.length, 3);
+    assert.equal(state.phase, "drawing_roulette");
+    assert.equal(state.rouletteTargetColor, "blue");
+    assert.equal(state.rouletteDrawCount, 0);
+    assert.equal(state.activeActorId, "p1");
+
+    // 1st roulette draw -> green 1 (miss, stays in drawing_roulette, private to p1)
+    state = adapter.applyAction(state, { type: "DRAW_ROULETTE_CARD" }, "p1").nextState;
+    assert.equal(state.phase, "drawing_roulette");
+    assert.equal(state.rouletteDrawCount, 1);
+    assert.equal(state.activeActorId, "p1");
+    assert.equal(adapter.projectStateForPlayer(state, "p2").lastRouletteResult, null);
+
+    // 2nd roulette draw -> wild_draw6 (Wilds never satisfy roulette, stays drawing)
+    state = adapter.applyAction(state, { type: "DRAW_ROULETTE_CARD" }, "p1").nextState;
+    assert.equal(state.phase, "drawing_roulette");
+    assert.equal(state.rouletteDrawCount, 2);
+
+    // 3rd roulette draw -> blue 8 (matches target color! resolves roulette & exposes ONLY finalCard)
+    state = adapter.applyAction(state, { type: "DRAW_ROULETTE_CARD" }, "p1").nextState;
+    assert.equal(state.phase, "playing");
     assert.equal(state.activeColor, "blue");
     assert.equal(state.activeActorId, "p2"); // victim p1 lost turn
+    assert.equal(state.lastRouletteResult?.totalDrawn, 3);
+    assert.equal(state.lastRouletteResult?.finalCard?.id, "d-match");
+    const p2Proj = adapter.projectStateForPlayer(state, "p2");
+    assert.equal(p2Proj.lastRouletteResult?.finalCard?.id, "d-match");
+    assert.equal(
+      p2Proj.myHand.some((c) => c.id === "d-miss"),
+      false
+    );
   });
 
   await t.test("6. Last-card win priority (7, 0, Discard All, Wild immediately win without sub-phase)", () => {
@@ -440,7 +503,7 @@ test("UNO No Mercy Deck & Core Rules: Unit tests", async (t) => {
     assert.equal(viewP1.finalStandings![2].playerId, "p2");
     assert.equal(viewP1.finalStandings![2].isLoser, true);
 
-    // B. Wild Color Roulette triggers single_loser_mercy
+    // B. Wild Color Roulette triggers single_loser_mercy on 1-by-1 draw
     let rouletteState = adapter.createInitialState({
       players: [
         { playerId: "p1", displayName: "Alice", seat: 0 },
@@ -456,11 +519,20 @@ test("UNO No Mercy Deck & Core Rules: Unit tests", async (t) => {
       { id: "r-match", color: "red", kind: "number", number: 4 },
       { id: "r-miss", color: "blue", kind: "number", number: 2 },
     ];
-    rouletteState.phase = "choosing_roulette_color";
+    rouletteState.phase = "drawing_roulette";
+    rouletteState.rouletteTargetColor = "red";
+    rouletteState.rouletteDrawCount = 0;
     rouletteState.activeActorId = "p3";
     rouletteState = adapter.applyAction(
       rouletteState,
-      { type: "CHOOSE_ROULETTE_COLOR", color: "red" },
+      { type: "DRAW_ROULETTE_CARD" },
+      "p3"
+    ).nextState;
+    assert.equal(rouletteState.status, "in_progress");
+    assert.equal(rouletteState.players[2].hand.length, 14);
+    rouletteState = adapter.applyAction(
+      rouletteState,
+      { type: "DRAW_ROULETTE_CARD" },
       "p3"
     ).nextState;
     assert.equal(rouletteState.status, "finished");
@@ -761,6 +833,173 @@ test("UNO No Mercy Server Integration: Lobby settings, Manual start, Hidden hand
       ws1.close();
       ws2.close();
       ws3.close();
+    });
+
+    await t.test("First-draw 1-card regression, 0 CCW & cleanup, and 12-player double deck WebSocket integration", async () => {
+      const adapter = new UnoNoMercyAdapter();
+      // 1. Deck counts & 12-player initial dealing
+      const single = createUnoDeck(1);
+      const dbl = createUnoDeck(2);
+      assert.equal(single.length, 168);
+      assert.equal(dbl.length, 336);
+      assert.equal(new Set(dbl.map((c) => c.id)).size, 336);
+
+      const state6 = adapter.createInitialState({
+        players: Array.from({ length: 6 }, (_, i) => ({ playerId: `p${i + 1}`, seat: i })),
+        settings: { startingHandSize: 5 },
+      });
+      assert.equal(state6.players.every((p) => p.hand.length === 5), true);
+      const total6 =
+        state6.players.reduce((s, p) => s + p.hand.length, 0) +
+        state6.discardPile.length +
+        state6.drawPile.length;
+      assert.equal(total6, 168);
+
+      const state7 = adapter.createInitialState({
+        players: Array.from({ length: 7 }, (_, i) => ({ playerId: `p${i + 1}`, seat: i })),
+        settings: { startingHandSize: 5 },
+      });
+      const total7 =
+        state7.players.reduce((s, p) => s + p.hand.length, 0) +
+        state7.discardPile.length +
+        state7.drawPile.length;
+      assert.equal(total7, 336);
+
+      // 2. Regression: first DRAW_CARD draws strictly 1 card even with drawUntilPlayable: true and 8 misses
+      let drawTest = adapter.createInitialState({
+        players: [
+          { playerId: "p1", seat: 0 },
+          { playerId: "p2", seat: 1 },
+        ],
+        settings: { startingHandSize: 5, drawUntilPlayable: true },
+      });
+      drawTest.activeColor = "red";
+      drawTest.discardPile = [{ id: "top-reg", color: "red", kind: "number", number: 9 }];
+      drawTest.players[0].hand = [{ id: "hold-1", color: "blue", kind: "number", number: 1 }];
+      drawTest.drawPile = [
+        { id: "ok-red", color: "red", kind: "number", number: 4 },
+        ...Array.from({ length: 8 }, (_, i) => ({
+          id: `miss-${i}`,
+          color: "blue" as const,
+          kind: "number" as const,
+          number: 2,
+        })),
+      ];
+      drawTest.activeActorId = "p1";
+
+      const firstDraw = adapter.applyAction(drawTest, { type: "DRAW_CARD" }, "p1");
+      assert.equal(firstDraw.nextState.players[0].hand.length, 2);
+      assert.equal(firstDraw.nextState.activeActorId, "p1");
+      assert.equal(firstDraw.nextState.hasDrawnThisTurn, false);
+      assert.equal((firstDraw.events?.[0] as { count?: number })?.count, 1);
+
+      // 3. 0 Counter-Clockwise + disconnect cleanup during choosing_zero_direction / drawing_roulette
+      let zeroState = adapter.createInitialState({
+        players: [
+          { playerId: "p1", seat: 0 },
+          { playerId: "p2", seat: 1 },
+          { playerId: "p3", seat: 2 },
+        ],
+      });
+      zeroState.activeColor = "red";
+      zeroState.discardPile = [{ id: "top-z", color: "red", kind: "number", number: 3 }];
+      zeroState.players[0].hand = [
+        { id: "z0", color: "red", kind: "number", number: 0 },
+        { id: "h1", color: "blue", kind: "number", number: 1 },
+      ];
+      zeroState.players[1].hand = [{ id: "h2", color: "green", kind: "number", number: 2 }];
+      zeroState.players[2].hand = [{ id: "h3", color: "yellow", kind: "number", number: 3 }];
+      zeroState.activeActorId = "p1";
+
+      zeroState = adapter.applyAction(zeroState, { type: "PLAY_CARD", cardId: "z0" }, "p1").nextState;
+      assert.equal(zeroState.phase, "choosing_zero_direction");
+      const ccw = adapter.applyAction(
+        zeroState,
+        { type: "CHOOSE_ZERO_DIRECTION", direction: -1 },
+        "p1"
+      ).nextState;
+      assert.equal(ccw.direction, 1); // table direction preserved!
+      assert.equal(ccw.players[0].hand[0].id, "h2");
+      assert.equal(ccw.players[1].hand[0].id, "h3");
+      assert.equal(ccw.players[2].hand[0].id, "h1");
+
+      const cleanedZero = adapter.handleImmediateRemove(zeroState, "p1", "disconnected").nextState;
+      assert.equal(cleanedZero.phase, "playing");
+      assert.equal(cleanedZero.activeActorId, "p2");
+
+      // Also verify disconnect cleanup during drawing_roulette resets roulette state
+      let rCleanup = adapter.createInitialState({
+        players: [
+          { playerId: "p1", seat: 0 },
+          { playerId: "p2", seat: 1 },
+          { playerId: "p3", seat: 2 },
+        ],
+      });
+      rCleanup.phase = "drawing_roulette";
+      rCleanup.activeActorId = "p2";
+      rCleanup.rouletteTargetColor = "blue";
+      rCleanup.rouletteDrawCount = 2;
+      const cleanedRoulette = adapter.handleImmediateRemove(rCleanup, "p2", "afk_timeout").nextState;
+      assert.equal(cleanedRoulette.phase, "playing");
+      assert.equal(cleanedRoulette.rouletteTargetColor, null);
+      assert.equal(cleanedRoulette.rouletteDrawCount, 0);
+      assert.equal(cleanedRoulette.activeActorId, "p3");
+
+      // 4. WebSocket: create 12-player room, join 12 clients, reject 13th, start with 336 cards
+      const clients: WebSocket[] = [];
+      for (let i = 0; i < 13; i++) {
+        const ws = await createWsClient(wsUrl);
+        await identifyClient(ws, `P${i + 1}`, `p12-${i + 1}`);
+        clients.push(ws);
+      }
+
+      sendJson(clients[0], {
+        version: 1,
+        type: "room.create",
+        requestId: "p12-c",
+        payload: {
+          gameId: "uno-no-mercy",
+          maxPlayers: 12,
+          settings: { startingHandSize: 7, mercyLimit: 25, maxPlayers: 12, turnTimeoutMs: 60_000 },
+        },
+      });
+      const created12 = await waitForMessage<RoomCreatedPayload>(clients[0], (e) => e.type === "room.created");
+      const code12 = created12.payload.room.roomCode;
+      const roomId12 = created12.payload.room.roomId;
+
+      for (let i = 1; i < 12; i++) {
+        sendJson(clients[i], {
+          version: 1,
+          type: "room.join",
+          requestId: `p12-j-${i}`,
+          payload: { roomCode: code12 },
+        });
+        await waitForMessage<RoomJoinedPayload>(clients[i], (e) => e.type === "room.joined");
+      }
+
+      const fullErrP = waitForMessage<RoomErrorPayload>(clients[12], (e) => e.type === "room.error");
+      sendJson(clients[12], {
+        version: 1,
+        type: "room.join",
+        requestId: "p12-j-13",
+        payload: { roomCode: code12 },
+      });
+      const fullErr = await fullErrP;
+      assert.equal(fullErr.payload.code, "ROOM_FULL");
+
+      const start12P = waitForMessage<GameStatePayload>(clients[0], (e) => e.type === "game.state");
+      sendJson(clients[0], {
+        version: 1,
+        type: "start_game",
+        requestId: "p12-start",
+        payload: { roomId: roomId12 },
+      });
+      const start12 = await start12P;
+      const view12 = start12.payload.gameState as UnoPublicPlayerView;
+      assert.equal(view12.players.length, 12);
+      assert.equal(view12.drawPileCount + view12.discardCount + 12 * 7, 336);
+
+      for (const ws of clients) ws.close();
     });
   } finally {
     await server.stop();

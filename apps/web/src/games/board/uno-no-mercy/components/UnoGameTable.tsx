@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { soundManager } from "@/platform/audio";
 import type {
   OnlineUnoNoMercyState,
@@ -32,7 +32,8 @@ interface UnoGameTableProps {
   onPassTurn: () => void;
   onChooseWildColor: (color: UnoCardColor) => void;
   onChooseSwapTarget: (targetPlayerId: string) => void;
-  onChooseRouletteColor: (color: UnoCardColor) => void;
+  onChooseZeroDirection: (direction: 1 | -1) => void;
+  onDrawRouletteCard: () => void;
   onCallUno: () => void;
   onCatchUno: (targetPlayerId: string) => void;
   onLeaveRoom: () => void;
@@ -92,7 +93,8 @@ export function UnoGameTable({
   onPassTurn,
   onChooseWildColor,
   onChooseSwapTarget,
-  onChooseRouletteColor,
+  onChooseZeroDirection,
+  onDrawRouletteCard,
   onCallUno,
   onCatchUno,
   onLeaveRoom,
@@ -102,8 +104,22 @@ export function UnoGameTable({
   const [pendingWildCardId, setPendingWildCardId] = useState<string | null>(null);
   const [showResultPopup, setShowResultPopup] = useState(true);
   const [showRouletteStrip, setShowRouletteStrip] = useState(false);
+  const [inspectedPlayerId, setInspectedPlayerId] = useState<string | null>(null);
+  const [cardLandKey, setCardLandKey] = useState(0);
+  const [dirFlipKey, setDirFlipKey] = useState(0);
+  const [stackShakeKey, setStackShakeKey] = useState(0);
+  const [recentDrawnIds, setRecentDrawnIds] = useState<Set<string>>(new Set());
+  const [zeroRippleDir, setZeroRippleDir] = useState<1 | -1 | null>(null);
+  const [swapPulseIds, setSwapPulseIds] = useState<Set<string>>(new Set());
+  const [drawFlightPlayerId, setDrawFlightPlayerId] = useState<string | null>(null);
+  const [drawFeedback, setDrawFeedback] = useState<string | null>(null);
 
-  const prevRouletteKeyRef = useRef<string>("");
+  const prevRouletteEventIdRef = useRef<number>(0);
+  const prevTopDiscardRef = useRef<string>(`${gameState.topDiscard.id}:${gameState.discardCount}`);
+  const prevDirectionRef = useRef<1 | -1>(gameState.direction);
+  const prevPendingDrawRef = useRef<number>(gameState.pendingDrawCount);
+  const prevHandIdsRef = useRef<Set<string>>(new Set(gameState.myHand.map((c) => c.id)));
+  const lastProcessedEventRef = useRef<UnoGameEventPayload | null>(null);
 
   const me = useMemo(
     () => gameState.players.find((p) => p.playerId === myPlayerId),
@@ -120,6 +136,21 @@ export function UnoGameTable({
     [gameState.players, myPlayerId]
   );
 
+  const leftSeats = useMemo(
+    () => tableSeats.filter((s) => s.rail === "left"),
+    [tableSeats]
+  );
+  const topSeats = useMemo(
+    () => tableSeats.filter((s) => s.rail === "top"),
+    [tableSeats]
+  );
+  const rightSeats = useMemo(
+    () => tableSeats.filter((s) => s.rail === "right"),
+    [tableSeats]
+  );
+
+  const isCrowdedTable = gameState.players.length >= 7;
+
   const nextActivePlayerId = useMemo(
     () =>
       gameState.status === "in_progress"
@@ -132,15 +163,18 @@ export function UnoGameTable({
     [gameState.status, gameState.players, gameState.activeActorId, gameState.direction]
   );
 
-  const seatByPosition = useMemo(() => {
-    return {
-      top: tableSeats.find((s) => s.position === "top") ?? null,
-      topLeft: tableSeats.find((s) => s.position === "top-left") ?? null,
-      topRight: tableSeats.find((s) => s.position === "top-right") ?? null,
-      left: tableSeats.find((s) => s.position === "left") ?? null,
-      right: tableSeats.find((s) => s.position === "right") ?? null,
-    };
-  }, [tableSeats]);
+  const activePlayerInfo = useMemo(
+    () =>
+      gameState.players.find((p) => p.playerId === gameState.activeActorId) ??
+      null,
+    [gameState.players, gameState.activeActorId]
+  );
+
+  const nextPlayerInfo = useMemo(
+    () =>
+      gameState.players.find((p) => p.playerId === nextActivePlayerId) ?? null,
+    [gameState.players, nextActivePlayerId]
+  );
 
   const isMyTurn =
     gameState.status === "in_progress" && gameState.activeActorId === myPlayerId;
@@ -163,15 +197,126 @@ export function UnoGameTable({
     [gameState, myPlayerId]
   );
 
+  // Trigger 2.5s reveal banner when a roulette finishes with a resolved result
   useEffect(() => {
-    const key = gameState.lastRouletteReveal.map((c) => c.id).join(",");
-    if (key && key !== prevRouletteKeyRef.current) {
-      prevRouletteKeyRef.current = key;
+    const res = gameState.lastRouletteResult;
+    if (res && res.eventId !== prevRouletteEventIdRef.current) {
+      prevRouletteEventIdRef.current = res.eventId;
       setShowRouletteStrip(true);
-      const timer = setTimeout(() => setShowRouletteStrip(false), 2600);
+      const timer = setTimeout(() => setShowRouletteStrip(false), 2550);
       return () => clearTimeout(timer);
     }
-  }, [gameState.lastRouletteReveal]);
+  }, [gameState.lastRouletteResult]);
+
+  // Animate newly played top discard card
+  useEffect(() => {
+    const key = `${gameState.topDiscard.id}:${gameState.discardCount}`;
+    if (key !== prevTopDiscardRef.current) {
+      prevTopDiscardRef.current = key;
+      setCardLandKey((k) => k + 1);
+    }
+  }, [gameState.topDiscard.id, gameState.discardCount]);
+
+  // Animate direction flip
+  useEffect(() => {
+    if (gameState.direction !== prevDirectionRef.current) {
+      prevDirectionRef.current = gameState.direction;
+      setDirFlipKey((k) => k + 1);
+    }
+  }, [gameState.direction]);
+
+  // Animate penalty stack increase
+  useEffect(() => {
+    if (gameState.pendingDrawCount > prevPendingDrawRef.current) {
+      setStackShakeKey((k) => k + 1);
+    }
+    prevPendingDrawRef.current = gameState.pendingDrawCount;
+  }, [gameState.pendingDrawCount]);
+
+  // Pop-in newly added cards in local hand
+  useEffect(() => {
+    const currentIds = new Set(gameState.myHand.map((c) => c.id));
+    const added = new Set<string>();
+    for (const id of currentIds) {
+      if (!prevHandIdsRef.current.has(id)) {
+        added.add(id);
+      }
+    }
+    prevHandIdsRef.current = currentIds;
+    if (added.size > 0 && added.size <= 10) {
+      setRecentDrawnIds(added);
+      const timer = setTimeout(() => setRecentDrawnIds(new Set()), 360);
+      return () => clearTimeout(timer);
+    }
+  }, [gameState.myHand]);
+
+  // React to newly arrived server events (rotations, swaps, 1-by-1 draws)
+  useEffect(() => {
+    if (events.length === 0) {
+      lastProcessedEventRef.current = null;
+      return;
+    }
+    const lastSeenIdx = lastProcessedEventRef.current
+      ? events.lastIndexOf(lastProcessedEventRef.current)
+      : -1;
+    const fresh = events.slice(lastSeenIdx + 1);
+    if (fresh.length === 0) return;
+    lastProcessedEventRef.current = events[events.length - 1];
+
+    const timers: ReturnType<typeof setTimeout>[] = [];
+
+    for (const ev of fresh) {
+      if (ev.type === "hands_rotated") {
+        setZeroRippleDir(ev.direction === -1 ? -1 : 1);
+        setSwapPulseIds(
+          new Set(
+            gameState.players
+              .filter((p) => p.status === "active")
+              .map((p) => p.playerId)
+          )
+        );
+        timers.push(
+          setTimeout(() => {
+            setZeroRippleDir(null);
+            setSwapPulseIds(new Set());
+          }, 560)
+        );
+      } else if (ev.type === "hands_swapped") {
+        const ids = new Set<string>();
+        if (ev.playerId) ids.add(ev.playerId);
+        if (ev.targetPlayerId) ids.add(ev.targetPlayerId);
+        setSwapPulseIds(ids);
+        timers.push(setTimeout(() => setSwapPulseIds(new Set()), 560));
+      } else if (
+        ev.type === "cards_drawn" ||
+        ev.type === "draw_penalty_accepted" ||
+        ev.type === "roulette_card_drawn"
+      ) {
+        if (ev.playerId) {
+          setDrawFlightPlayerId(ev.playerId);
+          timers.push(setTimeout(() => setDrawFlightPlayerId(null), 320));
+        }
+        if (
+          ev.type === "cards_drawn" &&
+          ev.playerId === myPlayerId &&
+          gameState.settings.drawUntilPlayable
+        ) {
+          if (ev.drawnPlayable) {
+            setDrawFeedback("Drew a playable card!");
+          } else if ((ev.count ?? 0) > 0) {
+            setDrawFeedback("Not playable — draw 1 more!");
+          }
+          timers.push(setTimeout(() => setDrawFeedback(null), 1900));
+        }
+      } else if (ev.type === "card_played") {
+        setDrawFeedback(null);
+      }
+    }
+
+    return () => {
+      for (const t of timers) clearTimeout(t);
+    };
+  }, [events, gameState.players, gameState.settings.drawUntilPlayable, myPlayerId]);
 
   useEffect(() => {
     if (isMatchEnded) {
@@ -192,6 +337,7 @@ export function UnoGameTable({
 
     const needsColorChoice =
       card.kind === "wild_reverse_draw4" ||
+      card.kind === "wild_color_roulette" ||
       card.kind === "wild_draw6" ||
       card.kind === "wild_draw10";
 
@@ -229,16 +375,37 @@ export function UnoGameTable({
     ((isMyTurn && gameState.myHand.length === 2 && hasAnyPlayable) ||
       gameState.myHand.length === 1);
 
+  const pendingWildCard = useMemo(
+    () =>
+      pendingWildCardId
+        ? gameState.myHand.find((c) => c.id === pendingWildCardId) ?? null
+        : null,
+    [gameState.myHand, pendingWildCardId]
+  );
+
   const showWildPicker =
     !pendingAction &&
     ((isMyTurn && gameState.phase === "choosing_wild_color") ||
       pendingWildCardId !== null);
 
+  const isRouletteWildPick =
+    pendingWildCard?.kind === "wild_color_roulette" ||
+    gameState.pendingWildCardKind === "wild_color_roulette";
+
   const showSwapPicker =
     !pendingAction && isMyTurn && gameState.phase === "choosing_swap_target";
 
-  const showRoulettePicker =
-    !pendingAction && isMyTurn && gameState.phase === "choosing_roulette_color";
+  const showZeroDirPicker =
+    !pendingAction &&
+    isMyTurn &&
+    gameState.phase === "choosing_zero_direction";
+
+  const isDrawingRoulette =
+    gameState.status === "in_progress" && gameState.phase === "drawing_roulette";
+  const isMyRouletteDraw = isDrawingRoulette && isMyTurn;
+  const rouletteTargetBadge = gameState.rouletteTargetColor
+    ? COLOR_BADGE[gameState.rouletteTargetColor]
+    : null;
 
   const swapCandidates = useMemo(
     () =>
@@ -248,39 +415,51 @@ export function UnoGameTable({
     [opponents]
   );
 
-  const renderSeat = (seat: (typeof tableSeats)[number] | null) => {
-    if (!seat) return null;
+  const renderSeat = (seat: (typeof tableSeats)[number]) => {
+    const pid = seat.player.playerId;
     return (
-      <UnoTableSeat
-        key={seat.player.playerId}
-        player={seat.player}
-        position={seat.position}
-        activeColor={gameState.activeColor}
-        isTurn={
-          gameState.status === "in_progress" &&
-          gameState.activeActorId === seat.player.playerId
-        }
-        isNext={
-          gameState.status === "in_progress" &&
-          nextActivePlayerId === seat.player.playerId
-        }
-        direction={gameState.direction}
-        mercyLimit={gameState.settings.mercyLimit}
-        turnDeadlineAt={gameState.turnDeadlineAt}
-        totalTimeoutMs={gameState.settings.turnTimeoutMs}
-        pendingAction={pendingAction}
-        canCatch={!isEliminated && !isMatchEnded}
-        onCatchUno={onCatchUno}
-      />
+      <div key={pid} onClick={(e) => e.stopPropagation()}>
+        <UnoTableSeat
+          player={seat.player}
+          position={seat.position}
+          activeColor={gameState.activeColor}
+          isTurn={
+            gameState.status === "in_progress" &&
+            gameState.activeActorId === pid
+          }
+          isNext={
+            gameState.status === "in_progress" &&
+            nextActivePlayerId === pid
+          }
+          direction={gameState.direction}
+          mercyLimit={gameState.settings.mercyLimit}
+          turnDeadlineAt={gameState.turnDeadlineAt}
+          totalTimeoutMs={gameState.settings.turnTimeoutMs}
+          pendingAction={pendingAction}
+          canCatch={!isEliminated && !isMatchEnded}
+          onCatchUno={onCatchUno}
+          compact={isCrowdedTable}
+          inspecting={inspectedPlayerId === pid}
+          onInspectToggle={() =>
+            setInspectedPlayerId((prev) => (prev === pid ? null : pid))
+          }
+          animateSwapPulse={swapPulseIds.has(pid)}
+          animateDrawBack={drawFlightPlayerId === pid}
+        />
+      </div>
     );
   };
 
-  const hasTopRow =
-    Boolean(seatByPosition.topLeft) ||
-    Boolean(seatByPosition.top) ||
-    Boolean(seatByPosition.topRight);
-  const hasSideRow =
-    Boolean(seatByPosition.left) || Boolean(seatByPosition.right);
+  const hasTopRow = topSeats.length > 0;
+  const hasSideRow = leftSeats.length > 0 || rightSeats.length > 0;
+
+  const canClickDrawPile =
+    !pendingAction &&
+    isMyTurn &&
+    ((gameState.phase === "playing" &&
+      gameState.pendingDrawCount === 0 &&
+      !gameState.hasDrawnThisTurn) ||
+      gameState.phase === "drawing_roulette");
 
   return (
     <div className="relative w-full h-full flex flex-col justify-between overflow-hidden touch-none select-none bg-[#f7f6f2] px-2 sm:px-4 py-1.5 sm:py-2">
@@ -325,33 +504,80 @@ export function UnoGameTable({
       </div>
 
       {/* 2. Visual Seated Card Table Arena */}
-      <div className="relative flex-1 min-h-0 w-full max-w-4xl mx-auto my-1 flex flex-col justify-between rounded-[32px] sm:rounded-[52px] bg-[#efede6] border-2 border-[#dfd9cd] shadow-inner px-1.5 sm:px-4 py-2.5 sm:py-3">
+      <div
+        onClick={() => inspectedPlayerId && setInspectedPlayerId(null)}
+        className="relative flex-1 min-h-0 w-full max-w-4xl mx-auto my-1 flex flex-col justify-between rounded-[32px] sm:rounded-[52px] bg-[#efede6] border-2 border-[#dfd9cd] shadow-inner px-1.5 sm:px-4 py-2 sm:py-3"
+      >
         <div
-          className="pointer-events-none absolute inset-3 sm:inset-4 rounded-[26px] sm:rounded-[42px] border border-[#e2ddd1]"
+          className={`pointer-events-none absolute inset-3 sm:inset-4 rounded-[26px] sm:rounded-[42px] border border-[#e2ddd1] ${
+            zeroRippleDir === 1
+              ? "uno-ring-ripple-cw border-amber-400 border-2"
+              : zeroRippleDir === -1
+              ? "uno-ring-ripple-ccw border-amber-400 border-2"
+              : ""
+          }`}
           aria-hidden="true"
         />
 
-        {/* Top Perimeter Seats */}
-        {hasTopRow && (
-          <div className="relative z-10 w-full flex items-start justify-center gap-2 sm:gap-8 shrink-0 pt-1">
-            {seatByPosition.topLeft && renderSeat(seatByPosition.topLeft)}
-            {seatByPosition.top && renderSeat(seatByPosition.top)}
-            {seatByPosition.topRight && renderSeat(seatByPosition.topRight)}
+        {/* Mobile 7–12 Player Turn Spotlight Strip */}
+        {isCrowdedTable && gameState.status === "in_progress" && activePlayerInfo && (
+          <div className="sm:hidden relative z-10 w-full flex items-center justify-center px-1 pb-1 shrink-0">
+            <div className="px-2.5 py-0.5 rounded-full bg-white/95 border border-[#dfd9cd] shadow-2xs text-[10px] font-bold text-[#1c1917] flex items-center gap-1.5 truncate max-w-full">
+              <span className="truncate">
+                Now:{" "}
+                <strong className="font-black">
+                  {activePlayerInfo.displayName || `Seat ${activePlayerInfo.seat + 1}`}
+                </strong>{" "}
+                ({activePlayerInfo.cardCount})
+              </span>
+              <span className="text-amber-700 font-black">
+                {gameState.direction === 1 ? "↻" : "↺"}
+              </span>
+              {nextPlayerInfo && (
+                <span className="text-[#6b665f] truncate">
+                  Next:{" "}
+                  <strong className="text-[#1c1917]">
+                    {nextPlayerInfo.displayName || `Seat ${nextPlayerInfo.seat + 1}`}
+                  </strong>{" "}
+                  ({nextPlayerInfo.cardCount})
+                </span>
+              )}
+            </div>
           </div>
         )}
 
-        {/* Middle Row: Left Seat + Center Draw/Discard + Right Seat */}
+        {/* Top Perimeter Seats */}
+        {hasTopRow && (
+          <div
+            className={`relative z-10 w-full flex items-start justify-center shrink-0 pt-1 ${
+              isCrowdedTable
+                ? "flex-wrap sm:flex-nowrap gap-1 sm:gap-2.5 lg:gap-4"
+                : "gap-2 sm:gap-8"
+            }`}
+          >
+            {topSeats.map((seat) => renderSeat(seat))}
+          </div>
+        )}
+
+        {/* Middle Row: Left Rail + Center Draw/Discard + Right Rail */}
         <div className="relative z-10 flex-1 min-h-0 flex items-center justify-between gap-1 sm:gap-4 my-1">
           {hasSideRow && (
-            <div className="shrink-0 flex items-center justify-start">
-              {renderSeat(seatByPosition.left)}
+            <div
+              className={`shrink-0 flex flex-col-reverse justify-center ${
+                isCrowdedTable ? "gap-1 sm:gap-2" : "gap-2"
+              }`}
+            >
+              {leftSeats.map((seat) => renderSeat(seat))}
             </div>
           )}
 
           {/* Center Piles + Direction Track */}
           <div className="flex-1 min-w-0 flex flex-col items-center justify-center gap-1.5">
             {gameState.pendingDrawCount > 0 && (
-              <div className="px-2.5 sm:px-3.5 py-1 rounded-xl bg-rose-600 text-white shadow-md flex items-center gap-2 animate-pulse max-w-full">
+              <div
+                key={`stack-${stackShakeKey}`}
+                className="uno-stack-shake px-2.5 sm:px-3.5 py-1 rounded-xl bg-rose-600 text-white shadow-md flex items-center gap-2 max-w-full"
+              >
                 <span className="text-[11px] sm:text-xs font-black tracking-tight truncate">
                   STACK +{gameState.pendingDrawCount} (+{gameState.pendingDrawMinValue}+)
                 </span>
@@ -371,6 +597,41 @@ export function UnoGameTable({
               </div>
             )}
 
+            {/* Interactive Wild Color Roulette Banner */}
+            {isDrawingRoulette && rouletteTargetBadge && (
+              <div className="px-2.5 sm:px-3.5 py-1 rounded-xl bg-[#1c1917] text-white shadow-md flex items-center gap-2 max-w-full">
+                {isMyRouletteDraw ? (
+                  <>
+                    <span className="text-[10px] sm:text-xs font-bold truncate">
+                      ROULETTE: Tap Draw until{" "}
+                      <strong className="underline">{rouletteTargetBadge.label}</strong>{" "}
+                      ({gameState.rouletteDrawCount})
+                    </span>
+                    <button
+                      type="button"
+                      disabled={pendingAction}
+                      onClick={() => {
+                        soundManager.play("dropBall");
+                        onDrawRouletteCard();
+                      }}
+                      className={`px-2 py-0.5 rounded-lg text-[10px] sm:text-[11px] font-black cursor-pointer shrink-0 ring-2 ring-white/70 animate-pulse ${rouletteTargetBadge.bg} ${rouletteTargetBadge.text}`}
+                    >
+                      Draw Card
+                    </button>
+                  </>
+                ) : (
+                  <span className="text-[10px] sm:text-xs font-semibold truncate">
+                    Roulette:{" "}
+                    <strong>
+                      {activePlayerInfo?.displayName || "Opponent"}
+                    </strong>{" "}
+                    drawing for {rouletteTargetBadge.label} ({gameState.rouletteDrawCount}{" "}
+                    drawn)
+                  </span>
+                )}
+              </div>
+            )}
+
             <div
               className={`relative flex items-center justify-center gap-3 sm:gap-7 px-3 sm:px-6 py-2.5 sm:py-3.5 rounded-3xl bg-white/85 border-2 shadow-xs ${activeColorBadge.border}`}
             >
@@ -379,9 +640,16 @@ export function UnoGameTable({
                 className={`absolute -top-3 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full border text-[9px] sm:text-[10px] font-bold flex items-center gap-1 shadow-2xs whitespace-nowrap bg-white ${activeColorBadge.border} text-[#1c1917]`}
               >
                 <span
-                  className={
-                    gameState.direction === 1 ? "text-emerald-700" : "text-amber-700"
+                  key={`dir-${dirFlipKey}`}
+                  style={
+                    {
+                      "--uno-flip-deg":
+                        gameState.direction === 1 ? "90deg" : "-90deg",
+                    } as CSSProperties
                   }
+                  className={`inline-flex items-center gap-1 uno-dir-flip ${
+                    gameState.direction === 1 ? "text-emerald-700" : "text-amber-700"
+                  }`}
                 >
                   {gameState.direction === 1
                     ? "↻ Clockwise"
@@ -390,31 +658,36 @@ export function UnoGameTable({
               </div>
 
               {/* Draw Pile */}
-              <div className="flex flex-col items-center gap-1">
+              <div className="relative flex flex-col items-center gap-1">
+                {drawFlightPlayerId && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-2 left-3 w-5 h-7 rounded bg-[#1c1917] border border-white shadow uno-draw-flight z-20"
+                  />
+                )}
                 <button
                   type="button"
-                  disabled={
-                    pendingAction ||
-                    !isMyTurn ||
-                    gameState.phase !== "playing" ||
-                    gameState.pendingDrawCount > 0 ||
-                    gameState.hasDrawnThisTurn
-                  }
+                  disabled={!canClickDrawPile}
                   onClick={() => {
                     soundManager.play("dropBall");
-                    onDrawCard();
+                    if (gameState.phase === "drawing_roulette") {
+                      onDrawRouletteCard();
+                    } else {
+                      onDrawCard();
+                    }
                   }}
                   className={`relative rounded-xl transition-transform ${
-                    isMyTurn &&
-                    gameState.phase === "playing" &&
-                    gameState.pendingDrawCount === 0 &&
-                    !gameState.hasDrawnThisTurn
+                    canClickDrawPile
                       ? `cursor-pointer sm:hover:scale-105 active:scale-95 ${
-                          !hasAnyPlayable ? "ring-3 ring-amber-400 animate-pulse" : ""
+                          isMyRouletteDraw
+                            ? "ring-4 ring-rose-500 animate-pulse"
+                            : !hasAnyPlayable
+                            ? "ring-3 ring-amber-400 animate-pulse"
+                            : ""
                         }`
                       : "opacity-85 cursor-default"
                   }`}
-                  aria-label="Draw Card"
+                  aria-label={isMyRouletteDraw ? "Draw Roulette Card" : "Draw Card"}
                 >
                   <UnoCard faceDown size="md" />
                   <span className="absolute -bottom-1.5 -right-1.5 px-1.5 py-0.5 rounded-full bg-[#1c1917] text-white font-mono text-[9px] sm:text-[10px] font-bold border border-white shadow">
@@ -422,13 +695,18 @@ export function UnoGameTable({
                   </span>
                 </button>
                 <span className="text-[9px] sm:text-[10px] font-semibold text-[#6b665f]">
-                  Draw
+                  {isMyRouletteDraw ? "Tap Roulette" : "Draw"}
                 </span>
               </div>
 
               {/* Discard Pile */}
               <div className="flex flex-col items-center gap-1">
-                <UnoCard card={gameState.topDiscard} size="md" />
+                <div
+                  key={`land-${cardLandKey}`}
+                  className={cardLandKey > 0 ? "uno-card-land" : ""}
+                >
+                  <UnoCard card={gameState.topDiscard} size="md" />
+                </div>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold ring-2 ${activeColorBadge.bg} ${activeColorBadge.text} ${activeColorBadge.ring}`}
                 >
@@ -437,14 +715,22 @@ export function UnoGameTable({
               </div>
             </div>
 
-            {showRouletteStrip && gameState.lastRouletteReveal.length > 0 && (
-              <div className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white border border-[#e6e3dc] shadow-md max-w-full overflow-x-auto">
-                <span className="text-[9px] font-bold uppercase text-[#6b665f] mr-0.5 shrink-0">
-                  Roulette:
+            {showRouletteStrip && gameState.lastRouletteResult && (
+              <div className="uno-roulette-reveal flex items-center gap-2 px-3 py-1 rounded-xl bg-white border border-[#e6e3dc] shadow-md max-w-full">
+                <span className="text-[10px] font-bold text-[#1c1917] truncate">
+                  Roulette Hit · {gameState.lastRouletteResult.victimName} drew{" "}
+                  {gameState.lastRouletteResult.totalDrawn}:
                 </span>
-                {gameState.lastRouletteReveal.slice(-5).map((c) => (
-                  <UnoCard key={c.id} card={c} size="xs" />
-                ))}
+                {gameState.lastRouletteResult.finalCard ? (
+                  <UnoCard
+                    card={gameState.lastRouletteResult.finalCard}
+                    size="xs"
+                  />
+                ) : (
+                  <span className="text-[10px] font-semibold text-[#6b665f]">
+                    {COLOR_BADGE[gameState.lastRouletteResult.targetColor].label}
+                  </span>
+                )}
               </div>
             )}
 
@@ -456,8 +742,12 @@ export function UnoGameTable({
           </div>
 
           {hasSideRow && (
-            <div className="shrink-0 flex items-center justify-end">
-              {renderSeat(seatByPosition.right)}
+            <div
+              className={`shrink-0 flex flex-col justify-center ${
+                isCrowdedTable ? "gap-1 sm:gap-2" : "gap-2"
+              }`}
+            >
+              {rightSeats.map((seat) => renderSeat(seat))}
             </div>
           )}
         </div>
@@ -517,6 +807,11 @@ export function UnoGameTable({
           </div>
 
           <div className="flex items-center gap-1.5">
+            {drawFeedback && isMyTurn && (
+              <span className="hidden sm:inline-block px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-bold">
+                {drawFeedback}
+              </span>
+            )}
             {canCallUno && (
               <button
                 type="button"
@@ -586,11 +881,14 @@ export function UnoGameTable({
             {displayedHand.map((card, idx) => {
               const playable =
                 !pendingAction && isCardPlayable(card, gameState, myPlayerId);
+              const isNewDraw = recentDrawnIds.has(card.id);
               return (
                 <div
                   key={card.id}
                   style={{ marginLeft: idx === 0 ? 0 : "-14px" }}
-                  className="transition-all hover:z-20"
+                  className={`transition-transform duration-150 hover:z-20 ${
+                    isNewDraw ? "uno-card-pop" : ""
+                  }`}
                 >
                   <UnoCard
                     card={card}
@@ -611,8 +909,14 @@ export function UnoGameTable({
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4">
           <div className="w-full max-w-xs rounded-2xl bg-white border border-[#e6e3dc] shadow-xl p-5 flex flex-col gap-3 text-center">
             <h3 className="text-base font-bold text-[#1c1917]">
-              Choose Active Color
+              {isRouletteWildPick ? "Wild Color Roulette!" : "Choose Active Color"}
             </h3>
+            {isRouletteWildPick && (
+              <p className="text-xs text-[#6b665f]">
+                Pick a target color — the next player must draw 1-by-1 until
+                hitting a non-Wild card of that color!
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-2.5">
               {WILD_COLORS.map((opt) => (
                 <button
@@ -672,31 +976,39 @@ export function UnoGameTable({
         </div>
       )}
 
-      {/* Sub-Phase Modal 3: Wild Color Roulette Picker */}
-      {showRoulettePicker && (
+      {/* Sub-Phase Modal 3: 0-Pass Hand Rotation Direction Picker */}
+      {showZeroDirPicker && (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4">
           <div className="w-full max-w-xs rounded-2xl bg-white border border-[#e6e3dc] shadow-xl p-5 flex flex-col gap-3 text-center">
             <h3 className="text-base font-bold text-[#1c1917]">
-              Wild Color Roulette!
+              0 Played — Pass Hands!
             </h3>
             <p className="text-xs text-[#6b665f]">
-              Pick a color — you&apos;ll draw cards until you hit a non-Wild card of
-              that color!
+              Choose which way EVERY active player rotates their hand:
             </p>
             <div className="grid grid-cols-2 gap-2.5">
-              {WILD_COLORS.map((opt) => (
-                <button
-                  key={opt.color}
-                  type="button"
-                  onClick={() => {
-                    soundManager.play("dropBall");
-                    onChooseRouletteColor(opt.color);
-                  }}
-                  className={`py-3 rounded-xl font-bold text-sm shadow-xs cursor-pointer transition-transform active:scale-95 ${opt.cls}`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  soundManager.play("checkersSlide");
+                  onChooseZeroDirection(1);
+                }}
+                className="py-3 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs cursor-pointer transition-transform active:scale-95 flex flex-col items-center gap-0.5"
+              >
+                <span className="text-lg leading-none">↻</span>
+                <span>Clockwise</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundManager.play("checkersSlide");
+                  onChooseZeroDirection(-1);
+                }}
+                className="py-3 px-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-stone-950 font-bold text-xs shadow-xs cursor-pointer transition-transform active:scale-95 flex flex-col items-center gap-0.5"
+              >
+                <span className="text-lg leading-none">↺</span>
+                <span>Counter-CW</span>
+              </button>
             </div>
           </div>
         </div>

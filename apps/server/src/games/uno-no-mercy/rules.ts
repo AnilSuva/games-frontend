@@ -15,7 +15,7 @@ import type {
 export const DEFAULT_UNO_SETTINGS: UnoSettings = {
   startingHandSize: 7,
   mercyLimit: 25,
-  maxPlayers: 6,
+  maxPlayers: 8,
   turnTimeoutMs: 120_000,
   drawUntilPlayable: true,
   endOnFirstMercyLoss: false,
@@ -25,7 +25,7 @@ const unoSettingsSchema = z
   .object({
     startingHandSize: z.number().int().min(4).max(15).default(7),
     mercyLimit: z.number().int().min(15).max(50).default(25),
-    maxPlayers: z.number().int().min(2).max(6).default(6),
+    maxPlayers: z.number().int().min(2).max(12).default(8),
     turnTimeoutMs: z.number().int().min(20).max(600_000).default(120_000),
     drawUntilPlayable: z.boolean().default(true),
     endOnFirstMercyLoss: z.boolean().default(false),
@@ -141,7 +141,9 @@ function cloneState(state: UnoGameState): UnoGameState {
     drawPile: [...state.drawPile],
     discardPile: [...state.discardPile],
     eliminatedReservePile: [...state.eliminatedReservePile],
-    lastRouletteReveal: [...state.lastRouletteReveal],
+    lastRouletteResult: state.lastRouletteResult
+      ? { ...state.lastRouletteResult }
+      : null,
   };
 }
 
@@ -172,6 +174,8 @@ function checkMercyElimination(
     state.pendingDrawMinValue = 0;
     state.pendingWildCardKind = null;
     state.hasDrawnThisTurn = false;
+    state.rouletteTargetColor = null;
+    state.rouletteDrawCount = 0;
     state.activeActorId = null;
     state.turnDeadlineAt = null;
 
@@ -243,7 +247,8 @@ export function createUnoInitialState(options?: Record<string, unknown>): UnoGam
       ];
 
   const ordered = [...rawPlayers].sort((a, b) => (a.seat ?? 0) - (b.seat ?? 0));
-  const deck = shuffleCards(createUnoDeck());
+  const deckCount = ordered.length >= 7 ? 2 : 1;
+  const deck = shuffleCards(createUnoDeck(deckCount));
 
   const players: UnoPlayerState[] = ordered.map((p, idx) => ({
     playerId: p.playerId,
@@ -283,7 +288,9 @@ export function createUnoInitialState(options?: Record<string, unknown>): UnoGam
     pendingDrawMinValue: 0,
     pendingWildCardKind: null,
     hasDrawnThisTurn: false,
-    lastRouletteReveal: [],
+    rouletteTargetColor: null,
+    rouletteDrawCount: 0,
+    lastRouletteResult: null,
     turnDeadlineAt: firstActorId ? Date.now() + settings.turnTimeoutMs : null,
     winnerId: null,
     loserId: null,
@@ -352,9 +359,19 @@ export function validateUnoAction(
       return { valid: true };
     }
 
-    case "choosing_roulette_color": {
-      if (action.type !== "CHOOSE_ROULETTE_COLOR") {
-        return { valid: false, error: "Must choose a Color Roulette color" };
+    case "choosing_zero_direction": {
+      if (
+        action.type !== "CHOOSE_ZERO_DIRECTION" ||
+        (action.direction !== 1 && action.direction !== -1)
+      ) {
+        return { valid: false, error: "Must choose Clockwise or Counter-Clockwise" };
+      }
+      return { valid: true };
+    }
+
+    case "drawing_roulette": {
+      if (action.type !== "DRAW_ROULETTE_CARD") {
+        return { valid: false, error: "Must draw a Roulette card" };
       }
       return { valid: true };
     }
@@ -406,26 +423,31 @@ export function validateUnoAction(
 function applyWildEffectAndAdvance(
   next: UnoGameState,
   casterId: string,
-  kind: "wild_reverse_draw4" | "wild_draw6" | "wild_draw10",
+  kind: "wild_reverse_draw4" | "wild_color_roulette" | "wild_draw6" | "wild_draw10",
   chosenColor: UnoCardColor
 ): void {
   next.activeColor = chosenColor;
   next.pendingWildCardKind = null;
-  next.phase = "playing";
+  next.hasDrawnThisTurn = false;
 
-  const active = getActivePlayers(next.players);
+  if (kind === "wild_color_roulette") {
+    const victimId = getNextActivePlayerId(next.players, casterId, next.direction, 1);
+    next.phase = "drawing_roulette";
+    next.rouletteTargetColor = chosenColor;
+    next.rouletteDrawCount = 0;
+    next.activeActorId = victimId;
+    next.turnDeadlineAt = victimId ? Date.now() + next.settings.turnTimeoutMs : null;
+    return;
+  }
+
+  next.phase = "playing";
 
   if (kind === "wild_reverse_draw4") {
     next.pendingDrawCount += 4;
     next.pendingDrawMinValue = Math.max(next.pendingDrawMinValue, 4) as 0 | 2 | 4 | 6 | 10;
     next.direction = next.direction === 1 ? -1 : 1;
-
-    if (active.length === 2) {
-      // Dynamic 2-active-player rule: bounces +4 onto the player who played it!
-      next.activeActorId = casterId;
-    } else {
-      next.activeActorId = getNextActivePlayerId(next.players, casterId, next.direction, 1);
-    }
+    // In both 2-player and 3+ player games, pass +4 penalty to the next opponent in the new direction
+    next.activeActorId = getNextActivePlayerId(next.players, casterId, next.direction, 1);
   } else if (kind === "wild_draw6") {
     next.pendingDrawCount += 6;
     next.pendingDrawMinValue = Math.max(next.pendingDrawMinValue, 6) as 0 | 2 | 4 | 6 | 10;
@@ -436,7 +458,6 @@ function applyWildEffectAndAdvance(
     next.activeActorId = getNextActivePlayerId(next.players, casterId, next.direction, 1);
   }
 
-  next.hasDrawnThisTurn = false;
   next.turnDeadlineAt = next.activeActorId ? Date.now() + next.settings.turnTimeoutMs : null;
 }
 
@@ -520,39 +541,126 @@ export function applyUnoAction(
     return { nextState: next, events };
   }
 
-  if (action.type === "CHOOSE_ROULETTE_COLOR") {
-    const revealed: UnoCard[] = [];
-    while (player.hand.length < next.settings.mercyLimit) {
-      const drawn = drawOneCard(next);
-      if (!drawn) {
-        break;
+  if (action.type === "CHOOSE_ZERO_DIRECTION") {
+    const active = getActivePlayers(next.players);
+    if (active.length >= 2) {
+      const hands = active.map((p) => p.hand);
+      if (action.direction === 1) {
+        for (let i = 0; i < active.length; i++) {
+          active[(i + 1) % active.length].hand = hands[i];
+        }
+      } else {
+        for (let i = 0; i < active.length; i++) {
+          active[i].hand = hands[(i + 1) % active.length];
+        }
       }
-      player.hand.push(drawn);
-      revealed.push(drawn);
-      if (drawn.color === action.color) {
-        break;
+      for (const p of active) {
+        p.unoCalled = false;
+        p.vulnerableToUnoCatch = false;
       }
+      events.push({
+        type: "hands_rotated",
+        playerId,
+        playerName: player.displayName || `Player ${player.seat + 1}`,
+        direction: action.direction,
+      });
     }
 
-    next.lastRouletteReveal = revealed;
-    next.activeColor = action.color;
-    player.unoCalled = false;
-    player.vulnerableToUnoCatch = false;
+    next.phase = "playing";
+    next.hasDrawnThisTurn = false;
+    next.activeActorId = getNextActivePlayerId(next.players, playerId, next.direction, 1);
+    next.turnDeadlineAt = next.activeActorId ? Date.now() + next.settings.turnTimeoutMs : null;
+    return { nextState: next, events };
+  }
 
-    events.push({
-      type: "roulette_resolved",
-      playerId,
-      chosenColor: action.color,
-      drawnCount: revealed.length,
-    });
+  if (action.type === "DRAW_ROULETTE_CARD") {
+    const targetColor = next.rouletteTargetColor ?? next.activeColor;
+    const playerName = player.displayName || `Player ${player.seat + 1}`;
+    const drawn = drawOneCard(next);
 
-    checkMercyElimination(next, player, events);
-
-    if (next.status === "in_progress") {
+    if (!drawn) {
       next.phase = "playing";
+      next.activeColor = targetColor;
+      next.lastRouletteResult = {
+        eventId: `rl-${next.moveCount}-${Date.now()}`,
+        victimId: playerId,
+        victimName: playerName,
+        targetColor,
+        finalCard: null,
+        totalDrawn: next.rouletteDrawCount,
+      };
+      events.push({
+        type: "roulette_resolved",
+        playerId,
+        playerName,
+        chosenColor: targetColor,
+        drawnCount: next.rouletteDrawCount,
+        finalCard: null,
+      });
+      next.rouletteTargetColor = null;
+      next.rouletteDrawCount = 0;
       next.hasDrawnThisTurn = false;
       next.activeActorId = getNextActivePlayerId(next.players, playerId, next.direction, 1);
       next.turnDeadlineAt = next.activeActorId ? Date.now() + next.settings.turnTimeoutMs : null;
+      return { nextState: next, events };
+    }
+
+    player.hand.push(drawn);
+    player.unoCalled = false;
+    player.vulnerableToUnoCatch = false;
+    next.rouletteDrawCount += 1;
+
+    events.push({
+      type: "roulette_card_drawn",
+      playerId,
+      playerName,
+      drawCount: next.rouletteDrawCount,
+    });
+
+    const eliminated = checkMercyElimination(next, player, events);
+    if (eliminated) {
+      next.rouletteTargetColor = null;
+      next.rouletteDrawCount = 0;
+      if (next.status === "in_progress") {
+        next.phase = "playing";
+        next.hasDrawnThisTurn = false;
+        next.activeActorId = getNextActivePlayerId(next.players, playerId, next.direction, 1);
+        next.turnDeadlineAt = next.activeActorId ? Date.now() + next.settings.turnTimeoutMs : null;
+      }
+      return { nextState: next, events };
+    }
+
+    const isMatch = drawn.color !== "wild" && drawn.color === targetColor;
+    if (isMatch) {
+      const totalDrawn = next.rouletteDrawCount;
+      next.phase = "playing";
+      next.activeColor = targetColor;
+      next.lastRouletteResult = {
+        eventId: `rl-${next.moveCount}-${Date.now()}`,
+        victimId: playerId,
+        victimName: playerName,
+        targetColor,
+        finalCard: drawn,
+        totalDrawn,
+      };
+      next.rouletteTargetColor = null;
+      next.rouletteDrawCount = 0;
+      next.hasDrawnThisTurn = false;
+      next.activeActorId = getNextActivePlayerId(next.players, playerId, next.direction, 1);
+      next.turnDeadlineAt = next.activeActorId ? Date.now() + next.settings.turnTimeoutMs : null;
+
+      events.push({
+        type: "roulette_resolved",
+        playerId,
+        playerName,
+        chosenColor: targetColor,
+        drawnCount: totalDrawn,
+        finalCard: drawn,
+      });
+    } else {
+      next.phase = "drawing_roulette";
+      next.activeActorId = playerId;
+      next.turnDeadlineAt = Date.now() + next.settings.turnTimeoutMs;
     }
 
     return { nextState: next, events };
@@ -602,71 +710,45 @@ export function applyUnoAction(
     player.unoCalled = false;
     player.vulnerableToUnoCatch = false;
 
-    if (next.settings.drawUntilPlayable) {
-      let drawnPlayable = false;
-      let drawnCount = 0;
-      while (player.hand.length < next.settings.mercyLimit) {
-        const card = drawOneCard(next);
-        if (!card) break;
-        player.hand.push(card);
-        drawnCount++;
-        if (player.hand.length >= next.settings.mercyLimit) {
-          break;
-        }
-        if (isCardPlayable(card, next)) {
-          drawnPlayable = true;
-          break;
-        }
-      }
-
-      events.push({ type: "cards_drawn", playerId, count: drawnCount, drawnPlayable });
-
-      const eliminated = checkMercyElimination(next, player, events);
-      if (!eliminated && next.status === "in_progress") {
-        if (drawnPlayable) {
-          next.hasDrawnThisTurn = true;
-          next.turnDeadlineAt = Date.now() + next.settings.turnTimeoutMs;
-        } else {
-          // Deck exhausted without finding a playable card
-          next.hasDrawnThisTurn = false;
-          next.activeActorId = getNextActivePlayerId(next.players, playerId, next.direction, 1);
-          next.turnDeadlineAt = next.activeActorId ? Date.now() + next.settings.turnTimeoutMs : null;
-        }
-      } else if (eliminated && next.status === "in_progress") {
-        next.hasDrawnThisTurn = false;
-        next.activeActorId = getNextActivePlayerId(next.players, playerId, next.direction, 1);
-        next.turnDeadlineAt = next.activeActorId ? Date.now() + next.settings.turnTimeoutMs : null;
-      }
-
-      return { nextState: next, events };
-    } else {
-      const card = drawOneCard(next);
-      const drawnCount = card ? 1 : 0;
-      const drawnPlayable = card ? isCardPlayable(card, next) : false;
-      if (card) {
-        player.hand.push(card);
-      }
-
-      events.push({ type: "cards_drawn", playerId, count: drawnCount, drawnPlayable });
-
-      const eliminated = checkMercyElimination(next, player, events);
-      if (!eliminated && next.status === "in_progress") {
-        if (drawnPlayable) {
-          next.hasDrawnThisTurn = true;
-          next.turnDeadlineAt = Date.now() + next.settings.turnTimeoutMs;
-        } else {
-          next.hasDrawnThisTurn = false;
-          next.activeActorId = getNextActivePlayerId(next.players, playerId, next.direction, 1);
-          next.turnDeadlineAt = next.activeActorId ? Date.now() + next.settings.turnTimeoutMs : null;
-        }
-      } else if (eliminated && next.status === "in_progress") {
-        next.hasDrawnThisTurn = false;
-        next.activeActorId = getNextActivePlayerId(next.players, playerId, next.direction, 1);
-        next.turnDeadlineAt = next.activeActorId ? Date.now() + next.settings.turnTimeoutMs : null;
-      }
-
+    const card = drawOneCard(next);
+    if (!card) {
+      events.push({ type: "cards_drawn", playerId, count: 0, drawnPlayable: false });
+      next.hasDrawnThisTurn = false;
+      next.activeActorId = getNextActivePlayerId(next.players, playerId, next.direction, 1);
+      next.turnDeadlineAt = next.activeActorId ? Date.now() + next.settings.turnTimeoutMs : null;
       return { nextState: next, events };
     }
+
+    player.hand.push(card);
+
+    const eliminated = checkMercyElimination(next, player, events);
+    if (eliminated) {
+      if (next.status === "in_progress") {
+        next.hasDrawnThisTurn = false;
+        next.activeActorId = getNextActivePlayerId(next.players, playerId, next.direction, 1);
+        next.turnDeadlineAt = next.activeActorId ? Date.now() + next.settings.turnTimeoutMs : null;
+      }
+      return { nextState: next, events };
+    }
+
+    const drawnPlayable = isCardPlayable(card, next);
+    events.push({ type: "cards_drawn", playerId, count: 1, drawnPlayable });
+
+    if (drawnPlayable) {
+      next.hasDrawnThisTurn = true;
+      next.turnDeadlineAt = Date.now() + next.settings.turnTimeoutMs;
+    } else if (next.settings.drawUntilPlayable) {
+      // Keep turn on active player so they draw 1 card per click until hitting a playable card
+      next.hasDrawnThisTurn = false;
+      next.activeActorId = playerId;
+      next.turnDeadlineAt = Date.now() + next.settings.turnTimeoutMs;
+    } else {
+      next.hasDrawnThisTurn = false;
+      next.activeActorId = getNextActivePlayerId(next.players, playerId, next.direction, 1);
+      next.turnDeadlineAt = next.activeActorId ? Date.now() + next.settings.turnTimeoutMs : null;
+    }
+
+    return { nextState: next, events };
   }
 
   // PLAY_CARD
@@ -716,28 +798,10 @@ export function applyUnoAction(
         next.hasDrawnThisTurn = false;
         next.turnDeadlineAt = Date.now() + next.settings.turnTimeoutMs;
       } else if (playedCard.number === 0) {
-        // Rotate all active players' hands 1 seat in current direction
-        if (active.length >= 2) {
-          const hands = active.map((p) => p.hand);
-          if (next.direction === 1) {
-            for (let i = 0; i < active.length; i++) {
-              active[(i + 1) % active.length].hand = hands[i];
-            }
-          } else {
-            for (let i = 0; i < active.length; i++) {
-              active[i].hand = hands[(i + 1) % active.length];
-            }
-          }
-          for (const p of active) {
-            p.unoCalled = false;
-            p.vulnerableToUnoCatch = false;
-          }
-          events.push({ type: "hands_rotated", direction: next.direction });
-        }
-        next.phase = "playing";
+        next.phase = "choosing_zero_direction";
+        next.activeActorId = playerId;
         next.hasDrawnThisTurn = false;
-        next.activeActorId = getNextActivePlayerId(next.players, playerId, next.direction, 1);
-        next.turnDeadlineAt = next.activeActorId ? Date.now() + next.settings.turnTimeoutMs : null;
+        next.turnDeadlineAt = Date.now() + next.settings.turnTimeoutMs;
       } else {
         next.phase = "playing";
         next.hasDrawnThisTurn = false;
@@ -805,15 +869,7 @@ export function applyUnoAction(
       break;
     }
 
-    case "wild_color_roulette": {
-      const victimId = getNextActivePlayerId(next.players, playerId, next.direction, 1);
-      next.phase = "choosing_roulette_color";
-      next.hasDrawnThisTurn = false;
-      next.activeActorId = victimId;
-      next.turnDeadlineAt = victimId ? Date.now() + next.settings.turnTimeoutMs : null;
-      break;
-    }
-
+    case "wild_color_roulette":
     case "wild_reverse_draw4":
     case "wild_draw6":
     case "wild_draw10": {
@@ -884,6 +940,8 @@ export function removeUnoPlayer(
     next.phase = "playing";
     next.pendingWildCardKind = null;
     next.hasDrawnThisTurn = false;
+    next.rouletteTargetColor = null;
+    next.rouletteDrawCount = 0;
     next.pendingDrawCount = 0;
     next.pendingDrawMinValue = 0;
     next.activeActorId = getNextActivePlayerId(next.players, playerId, next.direction, 1);
@@ -950,7 +1008,11 @@ export function projectUnoStateForPlayer(
     pendingDrawMinValue: state.pendingDrawMinValue,
     pendingWildCardKind: state.pendingWildCardKind,
     hasDrawnThisTurn: state.hasDrawnThisTurn,
-    lastRouletteReveal: [...state.lastRouletteReveal],
+    rouletteTargetColor: state.rouletteTargetColor,
+    rouletteDrawCount: state.rouletteDrawCount,
+    lastRouletteResult: state.lastRouletteResult
+      ? { ...state.lastRouletteResult }
+      : null,
     turnDeadlineAt: state.turnDeadlineAt,
     winnerId: state.winnerId,
     loserId: state.loserId,

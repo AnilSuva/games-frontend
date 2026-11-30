@@ -15,7 +15,7 @@ import type {
 const DEFAULT_UNO_SETTINGS: UnoSettings = {
   startingHandSize: 7,
   mercyLimit: 25,
-  maxPlayers: 6,
+  maxPlayers: 8,
   turnTimeoutMs: 120_000,
   drawUntilPlayable: true,
   endOnFirstMercyLoss: false,
@@ -87,7 +87,7 @@ export function useOnlineUnoNoMercy(displayName?: string) {
 
   const multiplayer = useMultiplayerRoom({
     gameId: "uno-no-mercy",
-    defaultMaxPlayers: 6,
+    defaultMaxPlayers: 8,
     displayName,
     onMessage: handleMessage,
     onRoomUpdated: handleRoomUpdated,
@@ -143,7 +143,7 @@ export function useOnlineUnoNoMercy(displayName?: string) {
       setEvents([]);
       setGameState(null);
       baseCreateRoom({
-        maxPlayers: initialSettings?.maxPlayers ?? 6,
+        maxPlayers: initialSettings?.maxPlayers ?? 8,
         displayName: playerDisplayName,
         settings: initialSettings,
       });
@@ -214,9 +214,14 @@ export function useOnlineUnoNoMercy(displayName?: string) {
     [sendUnoAction]
   );
 
-  const chooseRouletteColor = useCallback(
-    (color: UnoCardColor) =>
-      sendUnoAction({ type: "CHOOSE_ROULETTE_COLOR", color }),
+  const chooseZeroDirection = useCallback(
+    (direction: 1 | -1) =>
+      sendUnoAction({ type: "CHOOSE_ZERO_DIRECTION", direction }),
+    [sendUnoAction]
+  );
+
+  const drawRouletteCard = useCallback(
+    () => sendUnoAction({ type: "DRAW_ROULETTE_CARD" }),
     [sendUnoAction]
   );
 
@@ -257,7 +262,8 @@ export function useOnlineUnoNoMercy(displayName?: string) {
     passTurn,
     chooseWildColor,
     chooseSwapTarget,
-    chooseRouletteColor,
+    chooseZeroDirection,
+    drawRouletteCard,
     callUno,
     catchUno,
     leaveRoom,

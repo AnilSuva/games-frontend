@@ -20,48 +20,51 @@ export const UNO_COLORS: readonly UnoCardColor[] = ["red", "yellow", "green", "b
  *  - wild_draw10: 4
  * Total = 168 cards.
  */
-export function createUnoDeck(): UnoCard[] {
+export function createUnoDeck(deckCount: number = 1): UnoCard[] {
   const deck: UnoCard[] = [];
   let seq = 1;
   const nextId = () => `uno-${String(seq++).padStart(3, "0")}`;
 
-  for (const color of UNO_COLORS) {
-    for (let num = 0; num <= 9; num++) {
+  const copies = Math.max(1, deckCount);
+  for (let d = 0; d < copies; d++) {
+    for (const color of UNO_COLORS) {
+      for (let num = 0; num <= 9; num++) {
+        for (let copy = 0; copy < 2; copy++) {
+          deck.push({ id: nextId(), color, kind: "number", number: num });
+        }
+      }
+      for (let copy = 0; copy < 3; copy++) {
+        deck.push({ id: nextId(), color, kind: "draw2" });
+      }
       for (let copy = 0; copy < 2; copy++) {
-        deck.push({ id: nextId(), color, kind: "number", number: num });
+        deck.push({ id: nextId(), color, kind: "draw4" });
+      }
+      for (let copy = 0; copy < 3; copy++) {
+        deck.push({ id: nextId(), color, kind: "skip" });
+      }
+      for (let copy = 0; copy < 2; copy++) {
+        deck.push({ id: nextId(), color, kind: "skip_everyone" });
+      }
+      for (let copy = 0; copy < 3; copy++) {
+        deck.push({ id: nextId(), color, kind: "reverse" });
+      }
+      for (let copy = 0; copy < 3; copy++) {
+        deck.push({ id: nextId(), color, kind: "discard_all" });
       }
     }
-    for (let copy = 0; copy < 3; copy++) {
-      deck.push({ id: nextId(), color, kind: "draw2" });
-    }
-    for (let copy = 0; copy < 2; copy++) {
-      deck.push({ id: nextId(), color, kind: "draw4" });
-    }
-    for (let copy = 0; copy < 3; copy++) {
-      deck.push({ id: nextId(), color, kind: "skip" });
-    }
-    for (let copy = 0; copy < 2; copy++) {
-      deck.push({ id: nextId(), color, kind: "skip_everyone" });
-    }
-    for (let copy = 0; copy < 3; copy++) {
-      deck.push({ id: nextId(), color, kind: "reverse" });
-    }
-    for (let copy = 0; copy < 3; copy++) {
-      deck.push({ id: nextId(), color, kind: "discard_all" });
-    }
-  }
 
-  for (let copy = 0; copy < 8; copy++) {
-    deck.push({ id: nextId(), color: "wild", kind: "wild_reverse_draw4" });
-  }
-  for (let copy = 0; copy < 8; copy++) {
-    deck.push({ id: nextId(), color: "wild", kind: "wild_color_roulette" });
-  }
-  for (let copy = 0; copy < 4; copy++) {
-    deck.push({ id: nextId(), color: "wild", kind: "wild_draw6" });
-  }
-  for (let copy = 0; copy < 4; copy++) {
-    deck.push({ id: nextId(), color: "wild", kind: "wild_draw10" });
+    for (let copy = 0; copy < 8; copy++) {
+      deck.push({ id: nextId(), color: "wild", kind: "wild_reverse_draw4" });
+    }
+    for (let copy = 0; copy < 8; copy++) {
+      deck.push({ id: nextId(), color: "wild", kind: "wild_color_roulette" });
+    }
+    for (let copy = 0; copy < 4; copy++) {
+      deck.push({ id: nextId(), color: "wild", kind: "wild_draw6" });
+    }
+    for (let copy = 0; copy < 4; copy++) {
+      deck.push({ id: nextId(), color: "wild", kind: "wild_draw10" });
+    }
   }
 
   return deck;

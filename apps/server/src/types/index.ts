@@ -156,7 +156,8 @@ export interface GameMovePayload {
     | { type: "ACCEPT_DRAW_PENALTY" }
     | { type: "CHOOSE_WILD_COLOR"; color: "red" | "yellow" | "green" | "blue" }
     | { type: "CHOOSE_SWAP_TARGET"; targetPlayerId: string }
-    | { type: "CHOOSE_ROULETTE_COLOR"; color: "red" | "yellow" | "green" | "blue" }
+    | { type: "CHOOSE_ZERO_DIRECTION"; direction: 1 | -1 }
+    | { type: "DRAW_ROULETTE_CARD" }
     | { type: "CALL_UNO" }
     | { type: "CATCH_UNO"; targetPlayerId: string };
 }

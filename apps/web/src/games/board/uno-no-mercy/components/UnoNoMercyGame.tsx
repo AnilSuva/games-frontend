@@ -140,7 +140,8 @@ export function UnoNoMercyGame({
             onPassTurn={online.passTurn}
             onChooseWildColor={online.chooseWildColor}
             onChooseSwapTarget={online.chooseSwapTarget}
-            onChooseRouletteColor={online.chooseRouletteColor}
+            onChooseZeroDirection={online.chooseZeroDirection}
+            onDrawRouletteCard={online.drawRouletteCard}
             onCallUno={online.callUno}
             onCatchUno={online.catchUno}
             onLeaveRoom={online.leaveRoom}

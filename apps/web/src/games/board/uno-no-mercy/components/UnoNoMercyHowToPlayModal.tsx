@@ -43,7 +43,7 @@ export function UnoNoMercyHowToPlayModal({
               How to Play UNO No Mercy
             </h2>
             <p className="text-xs text-[#6b665f]">
-              2–6 Players • Brutal Stacks • Mercy Elimination
+              2–12 Players • Brutal Stacks • Mercy Elimination
             </p>
           </div>
           <button
@@ -61,7 +61,9 @@ export function UnoNoMercyHowToPlayModal({
           <section className="space-y-1.5">
             <h3 className="font-bold text-[#1c1917]">1. Goal &amp; Mercy Rule</h3>
             <p className="text-xs text-[#6b665f] leading-relaxed">
-              Empty your hand first—or be the last player standing! If you ever hold{" "}
+              Empty your hand first—or be the last player standing! Supports{" "}
+              <strong className="text-[#1c1917]">2–12 players</strong> (7+ player
+              matches automatically use a Double Deck of 336 cards). If you ever hold{" "}
               <strong className="text-[#1c1917]">{mercyLimit}+ cards</strong> (host
               customizable), the <strong className="text-rose-600">Mercy Rule</strong>{" "}
               eliminates you immediately. In host-enabled{" "}
@@ -119,22 +121,30 @@ export function UnoNoMercyHowToPlayModal({
               <p className="text-xs text-[#6b665f] leading-relaxed">
                 Playing <strong className="text-[#1c1917]">7</strong> lets you swap your
                 entire hand with any player. Playing{" "}
-                <strong className="text-[#1c1917]">0</strong> rotates every active
-                player&apos;s hand in the direction of play.
+                <strong className="text-[#1c1917]">0</strong> lets you choose whether
+                every active player rotates hands{" "}
+                <strong className="text-[#1c1917]">Clockwise (↻)</strong> or{" "}
+                <strong className="text-[#1c1917]">Counter-Clockwise (↺)</strong>.
               </p>
             </div>
           </section>
 
-          {/* 4. Stacking & Draw Until Playable */}
+          {/* 4. Stacking, Drawing & Wild Roulette */}
           <section className="space-y-1.5">
             <h3 className="font-bold text-[#1c1917]">
-              4. Stacking &amp; Draw Until Playable
+              4. Stacking, Drawing &amp; Wild Color Roulette
             </h3>
             <p className="text-xs text-[#6b665f] leading-relaxed">
               Stack any draw card of <strong className="text-[#1c1917]">equal or higher</strong>{" "}
               value (<code className="font-mono">+2 → +4 → +6 → +10</code>) to pass the
-              combined penalty forward. When no stack is active, clicking Draw pulls cards
-              until you find a playable card (if enabled by the host).
+              combined penalty forward. In <strong className="text-[#1c1917]">2-player</strong>{" "}
+              matches, <strong className="text-[#1c1917]">Reverse +4</strong> flips
+              direction and sends the +4 straight to your opponent without bouncing back.
+              When no stack is active, clicking Draw pulls{" "}
+              <strong className="text-[#1c1917]">1 card at a time</strong> until playable
+              (if host enabled). With <strong className="text-[#1c1917]">Color Roulette</strong>,
+              you pick a target color and the next opponent draws 1-by-1 until pulling a
+              non-Wild matching card (drawn misses stay private—only the final card is shown).
             </p>
           </section>
 

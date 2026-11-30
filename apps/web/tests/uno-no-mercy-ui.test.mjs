@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   formatCountdown,
+  formatUnoEvent,
   getCardDrawValue,
   getNextActivePlayerId,
   getRelativeTableSeats,
@@ -184,4 +185,95 @@ test("UNO UI Helpers: getNextActivePlayerId handles clockwise, counter-clockwise
   players[2].status = "disconnected";
   players[3].status = "disconnected";
   assert.equal(getNextActivePlayerId(players, "p1", 1), null);
+});
+
+test("UNO UI Helpers: getRelativeTableSeats arranges 7..12 players across left, top, and right rails in clockwise order", () => {
+  // 7 players -> left 2, top 2, right 2
+  const s7 = getRelativeTableSeats(makePlayers(7), "p1");
+  assert.deepEqual(
+    s7.map((s) => [s.player.playerId, s.rail, s.railIndex, s.railTotal]),
+    [
+      ["p2", "left", 0, 2],
+      ["p3", "left", 1, 2],
+      ["p4", "top", 0, 2],
+      ["p5", "top", 1, 2],
+      ["p6", "right", 0, 2],
+      ["p7", "right", 1, 2],
+    ]
+  );
+
+  // 8 players -> left 2, top 3, right 2
+  const s8 = getRelativeTableSeats(makePlayers(8), "p1");
+  assert.deepEqual(
+    s8.map((s) => s.rail),
+    ["left", "left", "top", "top", "top", "right", "right"]
+  );
+  assert.equal(s8[3].position, "top");
+
+  // 10 players -> left 3, top 3, right 3
+  const s10 = getRelativeTableSeats(makePlayers(10), "p1");
+  assert.deepEqual(
+    s10.map((s) => s.rail),
+    ["left", "left", "left", "top", "top", "top", "right", "right", "right"]
+  );
+
+  // 12 players anchored on p6 -> left 3, top 5, right 3 in exact clockwise order
+  const s12 = getRelativeTableSeats(makePlayers(12), "p6");
+  assert.deepEqual(
+    s12.map((s) => s.player.playerId),
+    ["p7", "p8", "p9", "p10", "p11", "p12", "p1", "p2", "p3", "p4", "p5"]
+  );
+  assert.deepEqual(
+    s12.map((s) => s.rail),
+    ["left", "left", "left", "top", "top", "top", "top", "top", "right", "right", "right"]
+  );
+  assert.equal(s12[5].position, "top");
+});
+
+test("UNO UI Helpers: formatUnoEvent & isCardPlayable handle 0-direction, interactive roulette, and draw feedback", () => {
+  const players = makePlayers(3);
+  assert.equal(
+    formatUnoEvent({ type: "hands_rotated", playerId: "p1", playerName: "Player 1", direction: -1 }, players),
+    "0 Played! Player 1 rotated all hands Counter-Clockwise ↺"
+  );
+  assert.equal(
+    formatUnoEvent({ type: "roulette_card_drawn", playerId: "p2", playerName: "Player 2", drawCount: 3 }, players),
+    "Roulette: Player 2 drew card #3"
+  );
+  assert.equal(
+    formatUnoEvent(
+      {
+        type: "roulette_resolved",
+        playerId: "p2",
+        playerName: "Player 2",
+        drawnCount: 2,
+        finalCard: { id: "b9", color: "blue", kind: "number", number: 9 },
+      },
+      players
+    ),
+    "Roulette! Player 2 hit Blue 9 after 2 cards"
+  );
+  assert.equal(
+    formatUnoEvent({ type: "cards_drawn", playerId: "p1", count: 1, drawnPlayable: true }, players),
+    "Player 1 drew 1 card (Playable!)"
+  );
+
+  for (const phase of ["choosing_zero_direction", "drawing_roulette"]) {
+    assert.equal(
+      isCardPlayable(
+        { id: "w6", color: "wild", kind: "wild_draw6" },
+        {
+          status: "in_progress",
+          phase,
+          activeActorId: "p1",
+          pendingDrawCount: 0,
+          pendingDrawMinValue: 0,
+          activeColor: "red",
+          topDiscard: { id: "top", color: "red", kind: "number", number: 5 },
+        },
+        "p1"
+      ),
+      false
+    );
+  }
 });

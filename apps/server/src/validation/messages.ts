@@ -27,7 +27,7 @@ export const sessionIdentifySchema = z.object({
 
 export const roomCreateSchema = z.object({
   gameId: z.string().trim().min(1).max(64),
-  maxPlayers: z.number().int().min(2).max(8).optional(),
+  maxPlayers: z.number().int().min(2).max(12).optional(),
   displayName: z.string().trim().min(1).max(32).optional(),
   settings: z.record(z.unknown()).optional(),
 });
@@ -113,9 +113,10 @@ export const gameMoveSchema = z
           targetPlayerId: z.string().min(1).max(128),
         }),
         z.object({
-          type: z.literal("CHOOSE_ROULETTE_COLOR"),
-          color: z.enum(["red", "yellow", "green", "blue"]),
+          type: z.literal("CHOOSE_ZERO_DIRECTION"),
+          direction: z.union([z.literal(1), z.literal(-1)]),
         }),
+        z.object({ type: z.literal("DRAW_ROULETTE_CARD") }),
         z.object({ type: z.literal("CALL_UNO") }),
         z.object({
           type: z.literal("CATCH_UNO"),

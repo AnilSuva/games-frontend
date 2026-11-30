@@ -160,15 +160,27 @@ export function formatUnoEvent(
     case "card_played":
       return ev.card ? `${actor} played ${formatCardLabel(ev.card)}` : null;
     case "cards_drawn":
-      return ev.count ? `${actor} drew ${ev.count} card${ev.count === 1 ? "" : "s"}` : null;
+      return ev.count
+        ? `${actor} drew ${ev.count} card${ev.count === 1 ? "" : "s"}${
+            ev.drawnPlayable ? " (Playable!)" : ""
+          }`
+        : `${actor} passed (deck empty)`;
     case "draw_penalty_accepted":
       return `${actor} took +${ev.drawnCount ?? 0} cards!`;
     case "hands_swapped":
       return `Swap! ${actor} ↔ ${getPlayerName(players, ev.targetPlayerId)}`;
     case "hands_rotated":
-      return `0 Played! Everyone rotated hands ${ev.direction === 1 ? "↻" : "↺"}`;
+      return `0 Played! ${ev.playerName || actor} rotated all hands ${
+        ev.direction === 1 ? "Clockwise ↻" : "Counter-Clockwise ↺"
+      }`;
+    case "roulette_card_drawn":
+      return `Roulette: ${ev.playerName || actor} drew card #${ev.drawCount ?? 1}`;
     case "roulette_resolved":
-      return `Roulette! ${actor} drew ${ev.drawnCount ?? 0} cards`;
+      return `Roulette! ${ev.playerName || actor} hit ${
+        ev.finalCard
+          ? formatCardLabel(ev.finalCard)
+          : ev.chosenColor || "limit"
+      } after ${ev.drawnCount ?? 0} card${(ev.drawnCount ?? 0) === 1 ? "" : "s"}`;
     case "uno_called":
       return `${actor} shouted UNO!`;
     case "uno_caught":
@@ -194,23 +206,40 @@ export type TableSeatPosition =
   | "left"
   | "right";
 
+export type TableSeatRail = "left" | "top" | "right";
+
 export interface RelativeTableSeat {
   player: UnoPublicPlayerInfo;
   position: TableSeatPosition;
+  rail: TableSeatRail;
+  railIndex: number;
+  railTotal: number;
   relativeIndex: number;
 }
 
-const SEAT_LAYOUTS: Record<number, readonly TableSeatPosition[]> = {
-  2: ["top"],
-  3: ["top-left", "top-right"],
-  4: ["left", "top", "right"],
-  5: ["left", "top-left", "top-right", "right"],
-  6: ["left", "top-left", "top", "top-right", "right"],
-};
+function getRailCounts(oppCount: number): {
+  left: number;
+  top: number;
+  right: number;
+} {
+  if (oppCount <= 0) return { left: 0, top: 0, right: 0 };
+  if (oppCount <= 2) return { left: 0, top: oppCount, right: 0 };
+  if (oppCount <= 5) return { left: 1, top: oppCount - 2, right: 1 };
+  if (oppCount <= 8) return { left: 2, top: oppCount - 4, right: 2 };
+  return { left: 3, top: oppCount - 6, right: 3 };
+}
+
+function resolveTopPosition(idx: number, total: number): TableSeatPosition {
+  if (total <= 1) return "top";
+  if (idx === 0) return "top-left";
+  if (idx === total - 1) return "top-right";
+  if (total % 2 === 1 && idx === Math.floor(total / 2)) return "top";
+  return idx < total / 2 ? "top-left" : "top-right";
+}
 
 /**
  * Anchors `myPlayerId` at the bottom seat and arranges the remaining players
- * in exact relative clockwise order around the table perimeter.
+ * (2–12 total) in exact relative clockwise order across Left, Top, and Right rails.
  */
 export function getRelativeTableSeats(
   players: readonly UnoPublicPlayerInfo[],
@@ -227,15 +256,40 @@ export function getRelativeTableSeats(
     opponents.push(sorted[(myIndex + i) % sorted.length]);
   }
 
-  const positions =
-    SEAT_LAYOUTS[sorted.length] ??
-    (["left", "top-left", "top", "top-right", "right"] as const);
+  const counts = getRailCounts(opponents.length);
 
-  return opponents.map((player, idx) => ({
-    player,
-    position: positions[idx] ?? "top",
-    relativeIndex: idx + 1,
-  }));
+  return opponents.map((player, idx) => {
+    let rail: TableSeatRail;
+    let railIndex: number;
+    let railTotal: number;
+    let position: TableSeatPosition;
+
+    if (idx < counts.left) {
+      rail = "left";
+      railIndex = idx;
+      railTotal = counts.left;
+      position = "left";
+    } else if (idx < counts.left + counts.top) {
+      rail = "top";
+      railIndex = idx - counts.left;
+      railTotal = counts.top;
+      position = resolveTopPosition(railIndex, railTotal);
+    } else {
+      rail = "right";
+      railIndex = idx - counts.left - counts.top;
+      railTotal = counts.right;
+      position = "right";
+    }
+
+    return {
+      player,
+      position,
+      rail,
+      railIndex,
+      railTotal,
+      relativeIndex: idx + 1,
+    };
+  });
 }
 
 /**

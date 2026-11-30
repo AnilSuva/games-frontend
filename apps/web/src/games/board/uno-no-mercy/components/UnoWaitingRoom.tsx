@@ -71,7 +71,7 @@ export function UnoWaitingRoom({
   };
 
   const handleMaxPlayersChange = (nextMax: number) => {
-    const clamped = Math.min(6, Math.max(Math.max(2, players.length), nextMax));
+    const clamped = Math.min(12, Math.max(Math.max(2, players.length), nextMax));
     soundManager.play("buttonClick");
     onUpdateSettings({ maxPlayers: clamped });
   };
@@ -135,7 +135,7 @@ export function UnoWaitingRoom({
             <h2 className="text-xs font-bold uppercase tracking-wider text-[#6b665f]">
               Players in Lobby
             </h2>
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1.5 max-h-[260px] overflow-y-auto pr-1">
               {players.map((p, idx) => {
                 const isMe = p.playerId === myPlayerId;
                 const playerIsHost = p.isHost ?? p.playerId === hostPlayerId;
@@ -296,23 +296,55 @@ export function UnoWaitingRoom({
               </div>
             </div>
 
-            {/* Max Players */}
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-[#1c1917]">Max Players</span>
-              <div className="flex items-center gap-1">
-                {[2, 3, 4, 5, 6].map((n) => (
+            {/* Max Players (2–12) */}
+            <div className="flex flex-col gap-1.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="font-semibold text-[#1c1917]">Max Players</span>
+                  {(settings.maxPlayers >= 7 || players.length >= 7) && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-bold">
+                      Double Deck (336)
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={!isHost || settings.maxPlayers <= Math.max(2, players.length)}
+                    onClick={() => handleMaxPlayersChange(settings.maxPlayers - 1)}
+                    aria-label="Decrease max players"
+                    className="w-7 h-7 rounded-lg text-xs font-bold border bg-white text-[#1c1917] border-[#e6e3dc] cursor-pointer disabled:opacity-45"
+                  >
+                    −
+                  </button>
+                  <span className="min-w-[28px] text-center font-mono text-xs font-black text-[#1c1917]">
+                    {settings.maxPlayers}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={!isHost || settings.maxPlayers >= 12}
+                    onClick={() => handleMaxPlayersChange(settings.maxPlayers + 1)}
+                    aria-label="Increase max players"
+                    className="w-7 h-7 rounded-lg text-xs font-bold border bg-white text-[#1c1917] border-[#e6e3dc] cursor-pointer disabled:opacity-45"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+              <div className="flex items-center justify-end gap-1">
+                {[4, 6, 8, 12].map((n) => (
                   <button
                     key={n}
                     type="button"
                     disabled={!isHost || n < players.length}
                     onClick={() => handleMaxPlayersChange(n)}
-                    className={`w-7 h-7 rounded-lg text-xs font-bold border cursor-pointer disabled:opacity-45 ${
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-bold border cursor-pointer disabled:opacity-45 ${
                       settings.maxPlayers === n
                         ? "bg-[#1c1917] text-white border-[#1c1917]"
                         : "bg-white text-[#1c1917] border-[#e6e3dc]"
                     }`}
                   >
-                    {n}
+                    {n}P
                   </button>
                 ))}
               </div>

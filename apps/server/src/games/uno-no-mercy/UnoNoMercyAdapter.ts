@@ -20,7 +20,7 @@ import type { UnoAction, UnoGameState, UnoPublicPlayerView } from "./types.js";
 export class UnoNoMercyAdapter implements GameAdapter<UnoGameState, UnoAction> {
   public readonly gameId = "uno-no-mercy";
   public readonly minPlayers = 2;
-  public readonly maxPlayers = 6;
+  public readonly maxPlayers = 12;
   public readonly manualStart = true;
   public readonly disconnectPolicy: DisconnectPolicy = "remove_immediately";
   public readonly defaultSettings: Record<string, unknown> = {
