@@ -9,6 +9,7 @@ import type {
   GameMovePayload,
   GameRematchPayload,
   GameShotPayload,
+  ReturnToLobbyPayload,
   RoomCreatePayload,
   RoomJoinPayload,
   RoomLeavePayload,
@@ -38,6 +39,10 @@ export const updateRoomSettingsSchema = z.object({
 });
 
 export const startGameSchema = z.object({
+  roomId: z.string().min(1).max(64).optional(),
+});
+
+export const returnToLobbySchema = z.object({
   roomId: z.string().min(1).max(64).optional(),
 });
 
@@ -177,6 +182,8 @@ const baseEnvelopeSchema = z.object({
     "update_room_settings",
     "room.start",
     "start_game",
+    "room.return_to_lobby",
+    "return_to_lobby",
     "ping",
     "game.move",
     "game.rematch",
@@ -198,6 +205,7 @@ export type ValidatedClientMessage =
       type: "room.update_settings" | "update_room_settings";
     })
   | (ClientEnvelope<StartGamePayload> & { type: "room.start" | "start_game" })
+  | (ClientEnvelope<ReturnToLobbyPayload> & { type: "room.return_to_lobby" | "return_to_lobby" })
   | (ClientEnvelope<ClientPingPayload> & { type: "ping" })
   | (ClientEnvelope<GameMovePayload> & { type: "game.move" })
   | (ClientEnvelope<GameRematchPayload> & { type: "game.rematch" })
@@ -425,6 +433,28 @@ export function parseClientMessage(
           success: false,
           code: "INVALID_MESSAGE",
           error: res.error.issues[0]?.message ?? "Invalid start_game payload",
+          requestId: envelope.requestId,
+        };
+      }
+      return {
+        success: true,
+        message: {
+          version: PROTOCOL_VERSION,
+          type: envelope.type,
+          requestId: envelope.requestId,
+          payload: res.data,
+        },
+      };
+    }
+
+    case "room.return_to_lobby":
+    case "return_to_lobby": {
+      const res = returnToLobbySchema.safeParse(payload);
+      if (!res.success) {
+        return {
+          success: false,
+          code: "INVALID_MESSAGE",
+          error: res.error.issues[0]?.message ?? "Invalid return_to_lobby payload",
           requestId: envelope.requestId,
         };
       }

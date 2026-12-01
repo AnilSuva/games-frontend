@@ -22,23 +22,38 @@ export function generateReconnectToken(): string {
   return crypto.randomBytes(32).toString("hex");
 }
 
+export interface RoomCodeOptions {
+  length?: number;
+  alphabet?: string;
+}
+
 /**
- * Generates a human-friendly, uppercase alphanumeric room code.
- * Excludes ambiguous characters (0, O, 1, I).
+ * Generates a human-friendly room code using either the default alphanumeric
+ * alphabet (6 chars) or a game-specific format (e.g. 4-digit numeric).
  */
-export function generateRoomCode(isCodeTaken: (code: string) => boolean): string {
+export function generateRoomCode(
+  isCodeTaken: (code: string) => boolean,
+  options?: RoomCodeOptions
+): string {
+  const length = options?.length ?? ROOM_CODE_LENGTH;
+  const alphabet = options?.alphabet ?? ROOM_CODE_ALPHABET;
   const maxAttempts = 1000;
+
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     let code = "";
-    for (let i = 0; i < ROOM_CODE_LENGTH; i++) {
-      const idx = crypto.randomInt(0, ROOM_CODE_ALPHABET.length);
-      code += ROOM_CODE_ALPHABET[idx];
+    for (let i = 0; i < length; i++) {
+      const idx = crypto.randomInt(0, alphabet.length);
+      code += alphabet[idx];
     }
     if (!isCodeTaken(code)) {
       return code;
     }
   }
 
-  // Fallback: append random hex if namespace is congested
-  return `${ROOM_CODE_ALPHABET[crypto.randomInt(0, ROOM_CODE_ALPHABET.length)]}${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+  // Fallback: generate from the same alphabet (one char longer) so format constraints remain intact
+  let fallback = "";
+  for (let i = 0; i < length + 1; i++) {
+    fallback += alphabet[crypto.randomInt(0, alphabet.length)];
+  }
+  return fallback;
 }

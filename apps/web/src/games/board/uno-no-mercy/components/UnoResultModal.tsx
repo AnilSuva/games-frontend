@@ -7,6 +7,12 @@ import type { OnlineUnoNoMercyState } from "@/platform/multiplayer/types";
 interface UnoResultModalProps {
   gameState: OnlineUnoNoMercyState;
   myPlayerId: string;
+  roomCode: string | null;
+  isHost: boolean;
+  hostName: string;
+  livePlayerCount: number;
+  onPlayAgain: () => void;
+  onReturnToWaitingRoom: () => void;
   onLeaveRoom: () => void;
   onClose: () => void;
 }
@@ -14,6 +20,12 @@ interface UnoResultModalProps {
 export function UnoResultModal({
   gameState,
   myPlayerId,
+  roomCode,
+  isHost,
+  hostName,
+  livePlayerCount,
+  onPlayAgain,
+  onReturnToWaitingRoom,
   onLeaveRoom,
   onClose,
 }: UnoResultModalProps) {
@@ -71,15 +83,22 @@ export function UnoResultModal({
         {/* Header Row */}
         <div className="flex items-start justify-between gap-2">
           <div>
-            {isSingleLoser ? (
-              <span className="inline-block px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black uppercase tracking-wider mb-1">
-                NO MERCY — GAME OVER
-              </span>
-            ) : (
-              <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black uppercase tracking-wider mb-1">
-                MATCH COMPLETE
-              </span>
-            )}
+            <div className="flex items-center gap-1.5 flex-wrap mb-1">
+              {isSingleLoser ? (
+                <span className="inline-block px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black uppercase tracking-wider">
+                  NO MERCY — GAME OVER
+                </span>
+              ) : (
+                <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black uppercase tracking-wider">
+                  MATCH COMPLETE
+                </span>
+              )}
+              {roomCode && (
+                <span className="inline-block px-2 py-0.5 rounded-full bg-[#f7f6f2] border border-[#e6e3dc] font-mono text-[10px] font-bold text-[#6b665f]">
+                  Room {roomCode}
+                </span>
+              )}
+            </div>
             <h2 className="text-xl font-black tracking-tight text-[#1c1917]">
               {headline}
             </h2>
@@ -144,15 +163,50 @@ export function UnoResultModal({
 
         {/* Actions */}
         <div className="flex flex-col gap-2 pt-1">
+          {isHost ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  soundManager.play("buttonClick");
+                  onPlayAgain();
+                }}
+                className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 transition-colors cursor-pointer shadow-xs"
+              >
+                {livePlayerCount >= 2
+                  ? `Play Again (${livePlayerCount} Players)`
+                  : "Play Again (Back to Waiting Room)"}
+              </button>
+
+              {livePlayerCount >= 2 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundManager.play("buttonClick");
+                    onReturnToWaitingRoom();
+                  }}
+                  className="w-full py-2 px-4 rounded-xl text-xs font-semibold text-[#1c1917] bg-[#f7f6f2] hover:bg-[#eeece6] border border-[#e6e3dc] transition-colors cursor-pointer"
+                >
+                  Waiting Room &amp; Change Settings
+                </button>
+              )}
+            </>
+          ) : (
+            <div className="px-3.5 py-2.5 rounded-xl bg-[#f7f6f2] border border-[#e6e3dc] text-center text-xs font-semibold text-[#6b665f]">
+              Waiting for Host (<strong className="text-[#1c1917]">{hostName}</strong>) to
+              click Play Again{roomCode ? ` in Room ${roomCode}` : ""}...
+            </div>
+          )}
+
           <button
             type="button"
             onClick={() => {
               soundManager.play("buttonClick");
               onLeaveRoom();
             }}
-            className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-[#1c1917] hover:bg-[#322f2c] active:bg-black transition-colors cursor-pointer"
+            className="w-full py-2 px-4 rounded-xl text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-colors cursor-pointer"
           >
-            Back to Lobby / New Match
+            Leave Room
           </button>
 
           <Link

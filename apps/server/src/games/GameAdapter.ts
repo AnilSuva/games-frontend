@@ -34,6 +34,7 @@ export interface GameAdapter<TState = unknown, TAction = unknown, TResult = unkn
   readonly maxPlayers?: number;
   readonly manualStart?: boolean;
   readonly disconnectPolicy?: DisconnectPolicy;
+  readonly roomCodeOptions?: { length: number; alphabet: string };
   readonly defaultSettings?: Record<string, unknown>;
 
   createInitialState(options?: Record<string, unknown>): TState;

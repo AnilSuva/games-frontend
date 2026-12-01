@@ -79,9 +79,15 @@ export function useOnlineUnoNoMercy(displayName?: string) {
     }
   }, []);
 
-  const handleRoomUpdated = useCallback((updatedRoom: RoomDto) => {
+  const handleRoomUpdated = useCallback((updatedRoom: RoomDto, reason?: string) => {
     if (updatedRoom.status === "waiting") {
       setGameState(null);
+      setEvents([]);
+      setPendingAction(false);
+    } else if (reason === "game_started") {
+      setEvents([]);
+      setPendingAction(false);
+      setKickedReason(null);
     }
   }, []);
 
@@ -103,6 +109,7 @@ export function useOnlineUnoNoMercy(displayName?: string) {
     leaveRoom: baseLeaveRoom,
     updateRoomSettings,
     startGame: baseStartGame,
+    returnToLobby: baseReturnToLobby,
     sendMessage,
     setErrorMessage,
   } = multiplayer;
@@ -172,8 +179,26 @@ export function useOnlineUnoNoMercy(displayName?: string) {
   const startGame = useCallback(() => {
     if (!isHost) return null;
     setEvents([]);
+    setPendingAction(false);
     return baseStartGame();
   }, [isHost, baseStartGame]);
+
+  const playAgain = useCallback(() => {
+    if (!isHost) return null;
+    setEvents([]);
+    setPendingAction(false);
+    if ((room?.players.length ?? 0) < 2) {
+      return baseReturnToLobby();
+    }
+    return baseStartGame();
+  }, [isHost, room?.players.length, baseReturnToLobby, baseStartGame]);
+
+  const returnToWaitingRoom = useCallback(() => {
+    if (!isHost) return null;
+    setEvents([]);
+    setPendingAction(false);
+    return baseReturnToLobby();
+  }, [isHost, baseReturnToLobby]);
 
   const leaveRoom = useCallback(() => {
     setGameState(null);
@@ -256,6 +281,8 @@ export function useOnlineUnoNoMercy(displayName?: string) {
     joinRoom,
     updateSettings,
     startGame,
+    playAgain,
+    returnToWaitingRoom,
     playCard,
     drawCard,
     acceptDrawPenalty,

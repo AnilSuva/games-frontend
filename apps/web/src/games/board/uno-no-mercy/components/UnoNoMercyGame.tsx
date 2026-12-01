@@ -124,6 +124,11 @@ export function UnoNoMercyGame({
     online.connectionState === "creating_room" ||
     online.connectionState === "joining_room";
 
+  const hostPlayer = online.players.find(
+    (p) => p.playerId === online.room?.hostPlayerId
+  );
+  const hostName = hostPlayer?.displayName || "Host";
+
   return (
     <div className="w-full h-full relative overflow-hidden">
       {online.room?.status === "in-progress" || online.gameState ? (
@@ -131,6 +136,10 @@ export function UnoNoMercyGame({
           <UnoGameTable
             gameState={online.gameState}
             myPlayerId={online.myPlayerId}
+            roomCode={online.roomCode}
+            isHost={online.isHost}
+            hostName={hostName}
+            livePlayerCount={online.players.length}
             events={online.events}
             pendingAction={online.pendingAction}
             errorMessage={online.error}
@@ -144,6 +153,8 @@ export function UnoNoMercyGame({
             onDrawRouletteCard={online.drawRouletteCard}
             onCallUno={online.callUno}
             onCatchUno={online.catchUno}
+            onPlayAgain={online.playAgain}
+            onReturnToWaitingRoom={online.returnToWaitingRoom}
             onLeaveRoom={online.leaveRoom}
             onOpenHowToPlay={() => setHowToPlayOpen(true)}
           />

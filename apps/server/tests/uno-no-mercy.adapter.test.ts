@@ -966,6 +966,7 @@ test("UNO No Mercy Server Integration: Lobby settings, Manual start, Hidden hand
       const created12 = await waitForMessage<RoomCreatedPayload>(clients[0], (e) => e.type === "room.created");
       const code12 = created12.payload.room.roomCode;
       const roomId12 = created12.payload.room.roomId;
+      assert.match(code12, /^\d{4}$/);
 
       for (let i = 1; i < 12; i++) {
         sendJson(clients[i], {
@@ -1000,6 +1001,124 @@ test("UNO No Mercy Server Integration: Lobby settings, Manual start, Hidden hand
       assert.equal(view12.drawPileCount + view12.discardCount + 12 * 7, 336);
 
       for (const ws of clients) ws.close();
+    });
+
+    await t.test("4-digit numeric room code, instant Play Again from completed, and return_to_lobby", async () => {
+      const ws1 = await createWsClient(wsUrl);
+      const ws2 = await createWsClient(wsUrl);
+      const ws3 = await createWsClient(wsUrl);
+
+      await identifyClient(ws1, "HostP1", "pa-1");
+      await identifyClient(ws2, "GuestP2", "pa-2");
+      await identifyClient(ws3, "LateP3", "pa-3");
+
+      // 1. UNO room code must be strictly 4 numeric digits (0-9 only, no letters)
+      sendJson(ws1, {
+        version: 1,
+        type: "room.create",
+        requestId: "pa-c1",
+        payload: {
+          gameId: "uno-no-mercy",
+          settings: { startingHandSize: 5, mercyLimit: 25, maxPlayers: 6, turnTimeoutMs: 60_000 },
+        },
+      });
+      const created = await waitForMessage<RoomCreatedPayload>(ws1, (e) => e.type === "room.created");
+      const roomCode = created.payload.room.roomCode;
+      const roomId = created.payload.room.roomId;
+      assert.match(roomCode, /^\d{4}$/);
+
+      sendJson(ws2, { version: 1, type: "room.join", requestId: "pa-j2", payload: { roomCode } });
+      await waitForMessage<RoomJoinedPayload>(ws2, (e) => e.type === "room.joined");
+
+      const s1P = waitForMessage<GameStatePayload>(ws1, (e) => e.type === "game.state");
+      sendJson(ws1, { version: 1, type: "start_game", requestId: "pa-s1", payload: { roomId } });
+      await s1P;
+
+      // 2. Finish match cleanly by letting host play last card
+      const roomObj = server.roomManager.getRoomById(roomId)!;
+      const state1 = roomObj.gameState as UnoGameState;
+      state1.activeActorId = state1.players[0].playerId;
+      state1.activeColor = "red";
+      state1.discardPile = [{ id: "pa-top", color: "red", kind: "number", number: 5 }];
+      state1.players[0].hand = [{ id: "pa-win", color: "red", kind: "number", number: 9 }];
+
+      const wonP2 = waitForMessage<GameStatePayload>(
+        ws2,
+        (e) => e.type === "game.state" && (e.payload.gameState as UnoPublicPlayerView).status === "won"
+      );
+      sendJson(ws1, {
+        version: 1,
+        type: "game.move",
+        requestId: "pa-move-win",
+        payload: { roomId, action: { type: "PLAY_CARD", cardId: "pa-win" } },
+      });
+      await wonP2;
+      assert.equal(roomObj.status, "completed");
+
+      // 3. Host clicks Play Again (start_game directly from completed state) -> same 4-digit room
+      const replayP1 = waitForMessage<GameStatePayload>(
+        ws1,
+        (e) =>
+          e.type === "game.state" &&
+          (e.payload.gameState as UnoPublicPlayerView).status === "in_progress"
+      );
+      const replayP2 = waitForMessage<GameStatePayload>(
+        ws2,
+        (e) =>
+          e.type === "game.state" &&
+          (e.payload.gameState as UnoPublicPlayerView).status === "in_progress"
+      );
+      sendJson(ws1, { version: 1, type: "start_game", requestId: "pa-replay", payload: { roomId } });
+      const [g1, g2] = await Promise.all([replayP1, replayP2]);
+      const v1 = g1.payload.gameState as UnoPublicPlayerView;
+      const v2 = g2.payload.gameState as UnoPublicPlayerView;
+      assert.equal(roomObj.status, "in-progress");
+      assert.equal(v1.moveCount, 0);
+      assert.equal(v1.myHand.length, 5);
+      assert.equal(v2.myHand.length, 5);
+      assert.notDeepEqual(v1.myHand.map((c) => c.id), v2.myHand.map((c) => c.id));
+
+      // Finish match 2
+      const state2 = roomObj.gameState as UnoGameState;
+      state2.activeActorId = state2.players[0].playerId;
+      state2.activeColor = "blue";
+      state2.discardPile = [{ id: "pa-top2", color: "blue", kind: "number", number: 2 }];
+      state2.players[0].hand = [{ id: "pa-win2", color: "blue", kind: "number", number: 8 }];
+      const won2P = waitForMessage<GameStatePayload>(
+        ws1,
+        (e) => e.type === "game.state" && (e.payload.gameState as UnoPublicPlayerView).status === "won"
+      );
+      sendJson(ws1, {
+        version: 1,
+        type: "game.move",
+        requestId: "pa-move-win2",
+        payload: { roomId, action: { type: "PLAY_CARD", cardId: "pa-win2" } },
+      });
+      await won2P;
+
+      // Non-host cannot call return_to_lobby
+      const forbidP = waitForMessage<RoomErrorPayload>(ws2, (e) => e.type === "room.error");
+      sendJson(ws2, { version: 1, type: "return_to_lobby", requestId: "pa-forbid", payload: { roomId } });
+      const forbid = await forbidP;
+      assert.equal(forbid.payload.code, "FORBIDDEN");
+
+      // 4. Host returns room to waiting state -> same 4-digit code accepts 3rd player!
+      const waitingP2 = waitForMessage<RoomUpdatedPayload>(
+        ws2,
+        (e) => e.type === "room.updated" && e.payload.room.status === "waiting"
+      );
+      sendJson(ws1, { version: 1, type: "return_to_lobby", requestId: "pa-lobby", payload: { roomId } });
+      const waitingRoom = await waitingP2;
+      assert.equal(waitingRoom.payload.room.roomCode, roomCode);
+      assert.equal(waitingRoom.payload.room.status, "waiting");
+
+      sendJson(ws3, { version: 1, type: "room.join", requestId: "pa-j3", payload: { roomCode } });
+      const joined3 = await waitForMessage<RoomJoinedPayload>(ws3, (e) => e.type === "room.joined");
+      assert.equal(joined3.payload.room.players.length, 3);
+
+      ws1.close();
+      ws2.close();
+      ws3.close();
     });
   } finally {
     await server.stop();

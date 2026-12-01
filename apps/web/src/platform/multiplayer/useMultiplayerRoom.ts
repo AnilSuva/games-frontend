@@ -265,7 +265,14 @@ export function useMultiplayerRoom({
             (!payload.room.manualStart && payload.room.players.length >= 2)
           ) {
             setConnectionState((prev) =>
-              prev !== "reconnecting" && prev !== "game_over" ? "in_game" : prev
+              prev !== "reconnecting" &&
+              (payload.reason === "game_started" || prev !== "game_over")
+                ? "in_game"
+                : prev
+            );
+          } else if (payload.room.status === "waiting") {
+            setConnectionState((prev) =>
+              prev !== "reconnecting" ? "waiting_for_opponent" : prev
             );
           }
           break;
@@ -617,6 +624,15 @@ export function useMultiplayerRoom({
     });
   }, [sendMessage]);
 
+  // Return completed manual-start room back to waiting lobby (host-only)
+  const returnToLobby = useCallback(() => {
+    const targetRoomId = roomRef.current?.roomId;
+    if (!targetRoomId) return null;
+    return sendMessage("return_to_lobby", {
+      roomId: targetRoomId,
+    });
+  }, [sendMessage]);
+
   // Leave room while keeping connection active
   const leaveRoom = useCallback(() => {
     clearRoomTimeout();
@@ -697,6 +713,7 @@ export function useMultiplayerRoom({
     leaveRoom,
     updateRoomSettings,
     startGame,
+    returnToLobby,
     sendMessage,
     setConnectionState,
     setErrorMessage,

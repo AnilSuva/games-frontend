@@ -23,6 +23,7 @@ export class UnoNoMercyAdapter implements GameAdapter<UnoGameState, UnoAction> {
   public readonly maxPlayers = 12;
   public readonly manualStart = true;
   public readonly disconnectPolicy: DisconnectPolicy = "remove_immediately";
+  public readonly roomCodeOptions = { length: 4, alphabet: "0123456789" };
   public readonly defaultSettings: Record<string, unknown> = {
     ...DEFAULT_UNO_SETTINGS,
   };

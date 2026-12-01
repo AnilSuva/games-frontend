@@ -431,6 +431,43 @@ export async function handleClientMessage(
       break;
     }
 
+    case "room.return_to_lobby":
+    case "return_to_lobby": {
+      if (!connection.playerId) {
+        connection.sendError("UNAUTHORIZED", "Must identify session before returning to lobby", message.requestId);
+        return;
+      }
+
+      const targetRoomId =
+        message.payload.roomId ?? roomManager.getPlayerRoom(connection.playerId)?.id;
+      if (!targetRoomId) {
+        connection.sendError("NOT_IN_ROOM", "Player is not in any room", message.requestId);
+        return;
+      }
+
+      const result = roomManager.returnToLobby(targetRoomId, connection.playerId);
+      if (!result.success) {
+        connection.sendError(result.code, result.message, message.requestId);
+        return;
+      }
+
+      const { room } = result.data;
+      broadcastToRoom<RoomUpdatedPayload>(
+        room,
+        {
+          version: PROTOCOL_VERSION,
+          type: "room.updated",
+          requestId: message.requestId,
+          payload: {
+            room: getSafeRoomDto(room, gameRegistry),
+            reason: "returned_to_lobby",
+          },
+        },
+        connectionTracker
+      );
+      break;
+    }
+
     case "room.leave": {
       if (!connection.playerId) {
         connection.sendError("UNAUTHORIZED", "Must identify session before leaving a room", message.requestId);

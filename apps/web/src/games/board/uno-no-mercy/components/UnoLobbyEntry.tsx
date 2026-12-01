@@ -48,9 +48,9 @@ export function UnoLobbyEntry({
   const handleJoin = (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateName()) return;
-    const cleanCode = roomCodeInput.trim().toUpperCase();
-    if (cleanCode.length < 4) {
-      setLocalError("Enter a valid 6-character room code.");
+    const cleanCode = roomCodeInput.replace(/\D/g, "").slice(0, 4);
+    if (!/^\d{4}$/.test(cleanCode)) {
+      setLocalError("Enter a valid 4-digit room code (numbers only).");
       return;
     }
     setLocalError(null);
@@ -67,7 +67,7 @@ export function UnoLobbyEntry({
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold uppercase tracking-wider mb-1.5">
-              Online Only • 2–6 Players
+              Online Only • 2–12 Players
             </div>
             <h1 className="text-xl sm:text-2xl font-black tracking-tight text-[#1c1917]">
               UNO No Mercy
@@ -165,14 +165,18 @@ export function UnoLobbyEntry({
         <form onSubmit={handleJoin} className="flex gap-2">
           <input
             type="text"
-            maxLength={8}
+            inputMode="numeric"
+            pattern="[0-9]*"
+            autoComplete="one-time-code"
+            maxLength={4}
             value={roomCodeInput}
             onChange={(e) => {
-              setRoomCodeInput(e.target.value.toUpperCase());
+              const digitsOnly = e.target.value.replace(/\D/g, "").slice(0, 4);
+              setRoomCodeInput(digitsOnly);
               if (localError) setLocalError(null);
             }}
-            placeholder="ABC234"
-            className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-[#f7f6f2] border border-[#e6e3dc] font-mono text-sm font-bold tracking-widest uppercase text-[#1c1917] placeholder:text-[#9c968e] focus:outline-none focus:ring-2 focus:ring-[#1c1917]/20 focus:border-[#1c1917]"
+            placeholder="1234"
+            className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-[#f7f6f2] border border-[#e6e3dc] font-mono text-sm font-bold tracking-widest text-[#1c1917] placeholder:text-[#9c968e] focus:outline-none focus:ring-2 focus:ring-[#1c1917]/20 focus:border-[#1c1917]"
           />
           <button
             type="submit"

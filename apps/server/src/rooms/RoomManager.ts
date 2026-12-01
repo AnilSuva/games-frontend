@@ -83,7 +83,10 @@ export class RoomManager {
     }
 
     const roomId = crypto.randomUUID();
-    const roomCode = generateRoomCode((code) => this.roomsByCode.has(code));
+    const roomCode = generateRoomCode(
+      (code) => this.roomsByCode.has(code),
+      adapter?.roomCodeOptions
+    );
 
     const room = new Room({
       id: roomId,
@@ -318,7 +321,8 @@ export class RoomManager {
       };
     }
 
-    if (room.status !== "waiting") {
+    const canRestartCompleted = room.manualStart && room.status === "completed";
+    if (room.status !== "waiting" && !canRestartCompleted) {
       return {
         success: false,
         code: "INVALID_ROOM_STATE",
@@ -343,6 +347,7 @@ export class RoomManager {
       };
     }
 
+    this.clearTurnTimer(room.id);
     const orderedPlayers = Array.from(room.players.values()).sort((a, b) => a.seat - b.seat);
     room.gameState = adapter.createInitialState({
       hostPlayerId: room.hostPlayerId,
@@ -355,6 +360,48 @@ export class RoomManager {
       settings: room.settings,
     });
     room.status = "in-progress";
+    room.touch();
+
+    return { success: true, data: { room } };
+  }
+
+  public returnToLobby(roomId: string, playerId: string): RoomResult<{ room: Room }> {
+    const room = this.roomsById.get(roomId);
+    if (!room || !room.players.has(playerId)) {
+      return {
+        success: false,
+        code: "NOT_IN_ROOM",
+        message: "Player is not in the specified room",
+      };
+    }
+
+    if (!room.manualStart) {
+      return {
+        success: false,
+        code: "INVALID_ROOM_STATE",
+        message: "Returning to lobby is only supported for manual-start rooms",
+      };
+    }
+
+    if (room.hostPlayerId !== playerId) {
+      return {
+        success: false,
+        code: "FORBIDDEN",
+        message: "Only the room host can return the room to waiting state",
+      };
+    }
+
+    if (room.status !== "completed" && room.status !== "waiting") {
+      return {
+        success: false,
+        code: "INVALID_ROOM_STATE",
+        message: `Cannot return to waiting room while room is '${room.status}'`,
+      };
+    }
+
+    this.clearTurnTimer(room.id);
+    room.gameState = undefined;
+    room.status = "waiting";
     room.touch();
 
     return { success: true, data: { room } };

@@ -56,6 +56,8 @@ export type ClientMessageType =
   | "update_room_settings"
   | "room.start"
   | "start_game"
+  | "room.return_to_lobby"
+  | "return_to_lobby"
   | "ping"
   | "game.move"
   | "game.rematch"
@@ -107,6 +109,10 @@ export interface UpdateRoomSettingsPayload {
 }
 
 export interface StartGamePayload {
+  roomId?: string;
+}
+
+export interface ReturnToLobbyPayload {
   roomId?: string;
 }
 
@@ -216,6 +222,7 @@ export interface RoomUpdatedPayload {
     | "player_kicked_afk"
     | "settings_updated"
     | "game_started"
+    | "returned_to_lobby"
     | "status_changed";
 }
 

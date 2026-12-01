@@ -23,6 +23,10 @@ import { UnoTurnTimer } from "./UnoTurnTimer";
 interface UnoGameTableProps {
   gameState: OnlineUnoNoMercyState;
   myPlayerId: string;
+  roomCode: string | null;
+  isHost: boolean;
+  hostName: string;
+  livePlayerCount: number;
   events: UnoGameEventPayload[];
   pendingAction: boolean;
   errorMessage: string | null;
@@ -36,6 +40,8 @@ interface UnoGameTableProps {
   onDrawRouletteCard: () => void;
   onCallUno: () => void;
   onCatchUno: (targetPlayerId: string) => void;
+  onPlayAgain: () => void;
+  onReturnToWaitingRoom: () => void;
   onLeaveRoom: () => void;
   onOpenHowToPlay: () => void;
 }
@@ -84,6 +90,10 @@ const WILD_COLORS: { color: UnoCardColor; label: string; cls: string }[] = [
 export function UnoGameTable({
   gameState,
   myPlayerId,
+  roomCode,
+  isHost,
+  hostName,
+  livePlayerCount,
   events,
   pendingAction,
   errorMessage,
@@ -97,6 +107,8 @@ export function UnoGameTable({
   onDrawRouletteCard,
   onCallUno,
   onCatchUno,
+  onPlayAgain,
+  onReturnToWaitingRoom,
   onLeaveRoom,
   onOpenHowToPlay,
 }: UnoGameTableProps) {
@@ -321,8 +333,17 @@ export function UnoGameTable({
   useEffect(() => {
     if (isMatchEnded) {
       setShowResultPopup(true);
+    } else if (gameState.moveCount === 0) {
+      setPendingWildCardId(null);
+      setDrawFeedback(null);
+      setInspectedPlayerId(null);
+      setShowRouletteStrip(false);
+      if (!gameState.lastRouletteResult) {
+        prevRouletteEventIdRef.current = 0;
+      }
+      lastProcessedEventRef.current = null;
     }
-  }, [isMatchEnded]);
+  }, [isMatchEnded, gameState.moveCount, gameState.lastRouletteResult]);
 
   const latestToast = useMemo(() => {
     for (let i = events.length - 1; i >= 0; i--) {
@@ -1031,11 +1052,46 @@ export function UnoGameTable({
         </div>
       )}
 
+      {/* Match Over Floating Action Bar (when popup dismissed to inspect cards) */}
+      {isMatchEnded && !showResultPopup && (
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 px-3 py-2 rounded-2xl bg-[#1c1917] text-white shadow-xl flex items-center gap-2 border border-stone-700">
+          <span className="text-xs font-bold px-1">Match Over</span>
+          {isHost && (
+            <button
+              type="button"
+              onClick={() => {
+                soundManager.play("buttonClick");
+                onPlayAgain();
+              }}
+              className="px-3 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-xs font-bold cursor-pointer"
+            >
+              Play Again
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              soundManager.play("buttonClick");
+              setShowResultPopup(true);
+            }}
+            className="px-3 py-1 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-semibold cursor-pointer"
+          >
+            Results
+          </button>
+        </div>
+      )}
+
       {/* Match Over / One Loser Result Modal */}
       {isMatchEnded && showResultPopup && (
         <UnoResultModal
           gameState={gameState}
           myPlayerId={myPlayerId}
+          roomCode={roomCode}
+          isHost={isHost}
+          hostName={hostName}
+          livePlayerCount={livePlayerCount}
+          onPlayAgain={onPlayAgain}
+          onReturnToWaitingRoom={onReturnToWaitingRoom}
           onLeaveRoom={onLeaveRoom}
           onClose={() => setShowResultPopup(false)}
         />
