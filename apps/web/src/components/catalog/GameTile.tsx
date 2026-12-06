@@ -4,6 +4,10 @@ import Link from "next/link";
 import type { GameMetadata } from "@/platform/registry/types";
 import { soundManager } from "@/platform/audio";
 import {
+  enterFullscreen,
+  resetManualFullscreenExit,
+} from "@/platform/fullscreen/fullscreenManager";
+import {
   ChainReactionLogoSvg,
   MiniGolfDuelLogoSvg,
   UnoNoMercyLogoSvg,
@@ -26,7 +30,11 @@ export function GameTile({ game, className = "" }: GameTileProps) {
   const wrapperProps = isAvailable
     ? {
         href,
-        onClick: () => soundManager.play("buttonClick"),
+        onClick: () => {
+          soundManager.play("buttonClick");
+          resetManualFullscreenExit();
+          void enterFullscreen();
+        },
         className:
           `group flex flex-col items-center p-3 rounded-2xl bg-white border border-[#e6e3dc] hover:border-[#1c1917] hover:shadow-sm transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1c1917] ${className}`.trim(),
       }

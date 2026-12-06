@@ -258,18 +258,28 @@ export const LightFingersCanvas: React.FC<LightFingersCanvasProps> = ({
   return (
     <div
       ref={containerRef}
-      className="relative w-full h-full max-w-[560px] max-h-[750px] aspect-[3/4] mx-auto select-none touch-none flex items-center justify-center shadow-2xl rounded-2xl overflow-hidden border-2 border-[#1c1917] bg-[#0c120c]"
+      className="relative w-full h-full flex items-center justify-center select-none touch-none"
+      style={{ containerType: "size" }}
     >
-      <canvas
-        ref={canvasRef}
-        width={VIRTUAL_WIDTH}
-        height={VIRTUAL_HEIGHT}
-        className="w-full h-full block cursor-pointer select-none touch-none"
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-      />
+      <div
+        className="relative select-none touch-none flex items-center justify-center shadow-2xl rounded-2xl overflow-hidden border-2 border-[#1c1917] bg-[#0c120c]"
+        style={{
+          aspectRatio: `${VIRTUAL_WIDTH} / ${VIRTUAL_HEIGHT}`,
+          width: "min(100cqw, calc(100cqh * 0.75), 560px)",
+          height: "min(100cqh, calc(100cqw * 4 / 3), 750px)",
+        }}
+      >
+        <canvas
+          ref={canvasRef}
+          width={VIRTUAL_WIDTH}
+          height={VIRTUAL_HEIGHT}
+          className="w-full h-full block cursor-pointer select-none touch-none"
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+        />
+      </div>
     </div>
   );
 };

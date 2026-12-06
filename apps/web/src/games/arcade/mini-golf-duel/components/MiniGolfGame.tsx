@@ -6,6 +6,7 @@ import { GameModeSelector, type GameModeOption } from "@/components/game-ui/Game
 import { GameResultPopup } from "@/components/game-ui/GameResultPopup";
 import { soundManager } from "@/platform/audio";
 import { createResultSoundGuard, getResultSound } from "@/games/common/resultSound";
+import { observePhaserResize } from "@/games/common/phaserResize";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
 import { useOnlineMiniGolf } from "@/platform/multiplayer/useOnlineMiniGolf";
 import { GAME_HEIGHT, GAME_WIDTH, MAX_STROKES_PER_HOLE, TOTAL_HOLES } from "../config/constants";
@@ -298,9 +299,14 @@ export default function MiniGolfGame({
     }
 
     initPhaser();
+    const stopObservingResize = observePhaserResize(
+      containerRef.current,
+      () => phaserGameRef.current
+    );
 
     return () => {
       isMounted = false;
+      stopObservingResize();
       if (gameInstance) {
         gameInstance.destroy(true);
         phaserGameRef.current = null;
@@ -554,7 +560,7 @@ export default function MiniGolfGame({
           {/* Phaser Canvas Container */}
           <div
             ref={containerRef}
-            className="relative flex-1 w-full rounded-2xl overflow-hidden shadow-2xl border-2 border-[#3f3f46] bg-[#1c1917] touch-none"
+            className="relative flex-1 min-h-0 w-full rounded-2xl overflow-hidden shadow-2xl border-2 border-[#3f3f46] bg-[#1c1917] touch-none"
             style={{ touchAction: "none" }}
           />
 

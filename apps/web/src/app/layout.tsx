@@ -30,6 +30,11 @@ export const metadata: Metadata = {
     "A quiet, beautifully crafted collection of browser games. Board classics and arcade physics with zero distractions.",
   keywords: ["games", "web games", "board games", "arcade", "tic-tac-toe"],
   authors: [{ name: "OmniPlay" }],
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "OmniPlay",
+  },
   openGraph: {
     title: "OmniPlay | Web Games",
     description: "Quiet, beautifully crafted browser games.",

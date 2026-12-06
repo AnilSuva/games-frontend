@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { soundManager } from "@/platform/audio";
+import { enterFullscreenIfAllowed } from "@/platform/fullscreen/fullscreenManager";
 
 interface UnoLobbyEntryProps {
   displayName: string;
@@ -42,6 +43,7 @@ export function UnoLobbyEntry({
   const handleCreate = () => {
     if (!validateName()) return;
     soundManager.play("buttonClick");
+    void enterFullscreenIfAllowed();
     onCreateRoom();
   };
 
@@ -55,6 +57,7 @@ export function UnoLobbyEntry({
     }
     setLocalError(null);
     soundManager.play("buttonClick");
+    void enterFullscreenIfAllowed();
     onJoinRoom(cleanCode);
   };
 

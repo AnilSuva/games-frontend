@@ -8,6 +8,7 @@ import { consumeStartingPlayer, type PlatformPlayer } from "@/games/common/start
 import { soundManager } from "@/platform/audio";
 import { GAME_WIDTH, GAME_HEIGHT } from "../config/balance";
 import { createResultSoundGuard, getResultSound } from "@/games/common/resultSound";
+import { observePhaserResize } from "@/games/common/phaserResize";
 import { useOnlineBrickBlast } from "@/platform/multiplayer/useOnlineBrickBlast";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
 
@@ -419,9 +420,14 @@ export default function BrickBlastGame({
     }
 
     initPhaser();
+    const stopObservingResize = observePhaserResize(
+      containerRef.current,
+      () => phaserGameRef.current
+    );
 
     return () => {
       isMounted = false;
+      stopObservingResize();
       if (phaserGameRef.current) {
         phaserGameRef.current.destroy(true);
         phaserGameRef.current = null;

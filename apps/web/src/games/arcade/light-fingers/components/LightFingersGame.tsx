@@ -290,12 +290,14 @@ export default function LightFingersGame({
 
   return (
     <div className="relative w-full h-full flex flex-col items-center justify-center p-2 bg-[#f4f3ef] overflow-hidden select-none">
-      <LightFingersCanvas
-        state={gameState}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-      />
+      <div className="w-full flex-1 min-h-0 flex items-center justify-center">
+        <LightFingersCanvas
+          state={gameState}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+        />
+      </div>
 
       {/* Footer controls: Modes & Reset */}
       <footer className="w-full flex items-center justify-between text-xs text-[#78746d] mt-2 px-2 max-w-[560px]">

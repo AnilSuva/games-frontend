@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { ConnectionState, RoomDto } from "@/platform/multiplayer/types";
 import { soundManager } from "@/platform/audio";
+import { enterFullscreenIfAllowed } from "@/platform/fullscreen/fullscreenManager";
 
 export interface OnlineMatchLobbyProps {
   /** Optional game title used in the lobby header (defaults to "Online Match") */
@@ -126,6 +127,7 @@ export function OnlineMatchLobby({
     e.preventDefault();
     if (roomCodeInput.trim().length >= 3 && !isJoining && !isConnecting) {
       soundManager.play("buttonClick");
+      void enterFullscreenIfAllowed();
       onJoinRoom(roomCodeInput.trim().toUpperCase());
     }
   };
@@ -321,6 +323,7 @@ export function OnlineMatchLobby({
           type="button"
           onClick={() => {
             soundManager.play("buttonClick");
+            void enterFullscreenIfAllowed();
             onCreateRoom();
           }}
           disabled={isCreating}

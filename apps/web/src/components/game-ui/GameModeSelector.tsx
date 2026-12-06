@@ -3,6 +3,7 @@
 import { ReactNode, useState } from "react";
 import { DifficultySlider } from "./DifficultySlider";
 import { soundManager } from "@/platform/audio";
+import { enterFullscreenIfAllowed } from "@/platform/fullscreen/fullscreenManager";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -102,6 +103,7 @@ export function GameModeSelector({
   const handleModeClick = (mode: GameModeOption) => {
     if (mode.disabled) return;
     soundManager.play("buttonClick");
+    void enterFullscreenIfAllowed();
 
     if (mode.config) {
       setActiveModeId(mode.id);
@@ -114,6 +116,7 @@ export function GameModeSelector({
 
   const handleStartConfigured = () => {
     soundManager.play("buttonClick");
+    void enterFullscreenIfAllowed();
     if (activeModeId) {
       onSelectConfiguredMode(activeModeId, configValue);
     }

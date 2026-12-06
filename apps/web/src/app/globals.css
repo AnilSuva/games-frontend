@@ -27,6 +27,22 @@ body {
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
+:fullscreen,
+:-webkit-full-screen {
+  background-color: #f7f6f2;
+}
+
+::backdrop {
+  background-color: #f7f6f2;
+}
+
+.active-game-page {
+  height: 100dvh;
+  min-height: 100svh;
+  width: 100%;
+  overflow: hidden;
+}
+
 body:has(.active-game-page) {
   height: 100dvh;
   min-height: 0;
@@ -57,8 +73,11 @@ body:has(.spin-wheel-page) > main {
 }
 
 .spin-wheel-page {
+  height: auto;
   min-height: 100dvh;
   flex: 1 0 auto;
+  overflow-x: hidden;
+  overflow-y: visible;
 }
 
 .spin-wheel-page > .active-game-shell {
@@ -77,6 +96,8 @@ body:has(.spin-wheel-page) > main {
 
 .active-game-page > .active-game-shell {
   padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
 }
 
 .active-game-header {

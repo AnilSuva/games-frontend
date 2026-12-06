@@ -8,6 +8,7 @@ import { type PlatformPlayer } from "@/games/common/startingPlayer";
 import { soundManager } from "@/platform/audio";
 import { GAME_WIDTH, GAME_HEIGHT, WINNING_SCORE } from "../config/constants";
 import { createResultSoundGuard, getResultSound } from "@/games/common/resultSound";
+import { observePhaserResize } from "@/games/common/phaserResize";
 import { useOnlinePingPong } from "@/platform/multiplayer/useOnlinePingPong";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
 import type { BallSyncPayload, PingPongScore } from "../game/types";
@@ -405,9 +406,14 @@ export default function PingPongGame({
     }
 
     initPhaser();
+    const stopObservingResize = observePhaserResize(
+      containerRef.current,
+      () => phaserGameRef.current
+    );
 
     return () => {
       isMounted = false;
+      stopObservingResize();
       if (phaserGameRef.current) {
         phaserGameRef.current.destroy(true);
         phaserGameRef.current = null;
@@ -511,11 +517,11 @@ export default function PingPongGame({
       </header>
 
       {/* ─── Phaser Game Canvas Container ───────────────────────────── */}
-      <main className="w-full flex-1 flex items-center justify-center p-1">
+      <main className="w-full flex-1 min-h-0 flex items-center justify-center p-1">
         <div
           ref={containerRef}
           className="w-full h-full flex items-center justify-center rounded-2xl overflow-hidden shadow-2xl border-4 border-black bg-[#f4d07b]"
-          style={{ aspectRatio: `${GAME_WIDTH}/${GAME_HEIGHT}`, maxHeight: "82vh" }}
+          style={{ aspectRatio: `${GAME_WIDTH}/${GAME_HEIGHT}`, maxHeight: "82dvh" }}
         />
       </main>
 

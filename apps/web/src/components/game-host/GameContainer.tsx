@@ -6,6 +6,7 @@ import type { GameLifecycle, GameMode, IGameController } from "@/games/common/ty
 import { GameHUD } from "./GameHUD";
 import { GameHost } from "./GameHost";
 import { PauseModal } from "./PauseModal";
+import { useGameFullscreenLifecycle } from "@/platform/fullscreen/useFullscreen";
 
 interface GameContainerProps {
   game: GameMetadata;
@@ -13,6 +14,9 @@ interface GameContainerProps {
 
 export function GameContainer({ game }: GameContainerProps) {
   const controllerRef = useRef<IGameController | null>(null);
+  const shellRef = useRef<HTMLDivElement | null>(null);
+
+  useGameFullscreenLifecycle(shellRef, game.id);
 
   const [isPaused, setIsPaused] = useState(false);
   const [lifecycle, setLifecycle] = useState<GameLifecycle>("pre-game");
@@ -50,7 +54,10 @@ export function GameContainer({ game }: GameContainerProps) {
   }, []);
 
   return (
-    <div className="active-game-shell relative flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#f7f6f2]">
+    <div
+      ref={shellRef}
+      className="active-game-shell relative flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#f7f6f2]"
+    >
       <GameHUD lifecycle={lifecycle} onPause={handlePause} onRestart={handleRestart} />
 
       {/* Active Game Cartridge Frame */}

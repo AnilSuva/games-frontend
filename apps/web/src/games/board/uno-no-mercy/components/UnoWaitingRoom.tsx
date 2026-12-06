@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { soundManager } from "@/platform/audio";
+import { enterFullscreenIfAllowed } from "@/platform/fullscreen/fullscreenManager";
 import type { RoomPlayerDto, UnoSettings } from "@/platform/multiplayer/types";
 
 interface UnoWaitingRoomProps {
@@ -471,6 +472,7 @@ export function UnoWaitingRoom({
               disabled={!canStart}
               onClick={() => {
                 soundManager.play("buttonClick");
+                void enterFullscreenIfAllowed();
                 onStartGame();
               }}
               className="flex-1 sm:flex-none px-6 py-2.5 rounded-xl bg-[#1c1917] hover:bg-[#322f2c] disabled:bg-[#d2cecd] disabled:text-[#6b665f] text-white text-sm font-bold shadow-xs cursor-pointer disabled:cursor-not-allowed transition-colors"

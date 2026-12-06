@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import { useSpinWheel } from "../hooks/useSpinWheel";
 import { WheelDisplay } from "./WheelDisplay";
 import { SpinButton } from "./SpinButton";
@@ -7,8 +8,11 @@ import { WinnerDisplay } from "./WinnerDisplay";
 import { ParticipantList } from "./ParticipantList";
 import { ParticipantInput } from "./ParticipantInput";
 import { GameHUD } from "@/components/game-host/GameHUD";
+import { useGameFullscreenLifecycle } from "@/platform/fullscreen/useFullscreen";
 
 export function SpinWheel() {
+  const pageRef = useRef<HTMLDivElement | null>(null);
+  useGameFullscreenLifecycle(pageRef, "spin-wheel");
   const {
     participants,
     name,
@@ -31,7 +35,7 @@ export function SpinWheel() {
   } = useSpinWheel();
 
   return (
-    <div className="spin-wheel-page active-game-page flex w-full flex-1 flex-col">
+    <div ref={pageRef} className="spin-wheel-page active-game-page flex w-full flex-1 flex-col">
       <div className="active-game-shell relative flex w-full flex-1 flex-col bg-[#f7f6f2]">
         <GameHUD
           onRestart={handleReset}

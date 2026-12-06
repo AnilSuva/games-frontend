@@ -1,6 +1,12 @@
+"use client";
+
 import Link from "next/link";
 import type { GameMetadata } from "@/platform/registry/types";
 import { soundManager } from "@/platform/audio";
+import {
+  enterFullscreen,
+  resetManualFullscreenExit,
+} from "@/platform/fullscreen/fullscreenManager";
 import {
   ChainReactionLogoSvg,
   MiniGolfDuelLogoSvg,
@@ -426,7 +432,11 @@ export function GameCard({ game, className = "" }: GameCardProps) {
   const wrapperProps = isAvailable
     ? {
         href,
-        onClick: () => soundManager.play("buttonClick"),
+        onClick: () => {
+          soundManager.play("buttonClick");
+          resetManualFullscreenExit();
+          void enterFullscreen();
+        },
         className:
           `group flex flex-col justify-between p-4 sm:p-5 rounded-xl bg-white border border-[#e6e3dc] hover:border-[#1c1917] hover:shadow-sm transition-all duration-150 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1c1917] ${className}`.trim(),
       }
