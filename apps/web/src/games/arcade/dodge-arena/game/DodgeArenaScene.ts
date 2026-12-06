@@ -36,10 +36,11 @@ export interface DodgeArenaCallbacks {
   onGameOver?: (winner: DodgePlayerColor | "draw") => void;
   onLivesUpdate?: (lives: { orange: number; blue: number }) => void;
   onWaveUpdate?: (wave: number) => void;
+  onSceneReady?: () => void;
 }
 
 export interface OnlineDodgeCallbacks {
-  sendInput?: (dx: number, dy: number, seq: number) => void;
+  sendInput?: (dx: number, dy: number, seq: number, x?: number, y?: number) => void;
   sendGameEvent?: (event: string, data?: unknown) => void;
   myRole?: DodgePlayerColor;
   isHost?: boolean;
@@ -53,6 +54,7 @@ export interface SceneInitData {
   isHost?: boolean;
   online?: OnlineDodgeCallbacks;
   seed?: number;
+  autoStart?: boolean;
 }
 
 export class DodgeArenaScene extends Phaser.Scene {
@@ -142,6 +144,8 @@ export class DodgeArenaScene extends Phaser.Scene {
   private inputSequence = 0;
   private lastSentInput: { dx: number; dy: number } = { dx: 0, dy: 0 };
   private lastInputSendTime = 0;
+  private onWindowBlur?: () => void;
+  private onVisibilityChange?: () => void;
 
   // State flags
   private isPaused = false;
@@ -155,9 +159,11 @@ export class DodgeArenaScene extends Phaser.Scene {
     this.mode = data.mode ?? "1v1";
     this.difficulty = data.difficulty ?? "medium";
     this.callbacks = data.callbacks ?? {};
-    this.localPlayerRole = data.localPlayerRole ?? "orange";
-    this.isHost = data.isHost ?? true;
     this.onlineConfig = data.online ?? null;
+    this.localPlayerRole = data.online?.myRole ?? data.localPlayerRole ?? "orange";
+    this.isHost =
+      this.mode !== "online" ||
+      (data.isHost ?? data.online?.isHost ?? (this.localPlayerRole === "orange"));
 
     const seed = data.seed ?? Math.floor(Math.random() * 1000000);
     this.simulation = new DodgeArenaSimulation(seed);
@@ -169,7 +175,7 @@ export class DodgeArenaScene extends Phaser.Scene {
     }
 
     this.isPaused = false;
-    this.isMatchStarted = false;
+    this.isMatchStarted = Boolean(data.autoStart);
     this.orangeKeyInput = { dx: 0, dy: 0 };
     this.blueKeyInput = { dx: 0, dy: 0 };
     this.orangeMouseInput = { dx: 0, dy: 0 };
@@ -177,7 +183,14 @@ export class DodgeArenaScene extends Phaser.Scene {
     this.orangeTouchInput = { dx: 0, dy: 0 };
     this.blueTouchInput = { dx: 0, dy: 0 };
     this.remoteInput = { dx: 0, dy: 0 };
+    this.orangePointerId = null;
+    this.bluePointerId = null;
+    this.orangeTouchOrigin = null;
+    this.blueTouchOrigin = null;
     this.isPointerDown = false;
+    this.inputSequence = 0;
+    this.lastSentInput = { dx: 0, dy: 0 };
+    this.lastInputSendTime = 0;
     this.particles = [];
     this.shockwaves = [];
     this.playerTrails = { orange: [], blue: [] };
@@ -234,6 +247,11 @@ export class DodgeArenaScene extends Phaser.Scene {
 
     // Initial render of players
     this.drawPlayers();
+
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.shutdown, this);
+    this.events.once(Phaser.Scenes.Events.DESTROY, this.shutdown, this);
+
+    this.callbacks.onSceneReady?.();
   }
 
   public startMatch(): void {
@@ -279,7 +297,10 @@ export class DodgeArenaScene extends Phaser.Scene {
     this.waveText?.setVisible(false);
 
     this.isPaused = false;
-    this.isMatchStarted = true;
+    this.isMatchStarted = this.mode !== "online";
+    this.inputSequence = 0;
+    this.lastSentInput = { dx: 0, dy: 0 };
+    this.lastInputSendTime = 0;
 
     this.callbacks.onLivesUpdate?.({
       orange: this.simulation.state.players.orange.lives,
@@ -305,49 +326,33 @@ export class DodgeArenaScene extends Phaser.Scene {
     }
 
     // 3. Resolve Inputs for Orange and Blue
-    const orangeInput: PlayerInput = {
-      dx:
-        this.orangeKeyInput.dx !== 0
-          ? this.orangeKeyInput.dx
-          : this.orangeTouchInput.dx !== 0
-          ? this.orangeTouchInput.dx
-          : this.orangeMouseInput.dx,
-      dy:
-        this.orangeKeyInput.dy !== 0
-          ? this.orangeKeyInput.dy
-          : this.orangeTouchInput.dy !== 0
-          ? this.orangeTouchInput.dy
-          : this.orangeMouseInput.dy,
-    };
+    const pickInput = (key: PlayerInput, touch: PlayerInput, mouse: PlayerInput): PlayerInput => ({
+      dx: key.dx !== 0 ? key.dx : touch.dx !== 0 ? touch.dx : mouse.dx,
+      dy: key.dy !== 0 ? key.dy : touch.dy !== 0 ? touch.dy : mouse.dy,
+    });
 
-    const blueInputLocal: PlayerInput = {
-      dx:
-        this.blueKeyInput.dx !== 0
-          ? this.blueKeyInput.dx
-          : this.blueTouchInput.dx !== 0
-          ? this.blueTouchInput.dx
-          : this.blueMouseInput.dx,
-      dy:
-        this.blueKeyInput.dy !== 0
-          ? this.blueKeyInput.dy
-          : this.blueTouchInput.dy !== 0
-          ? this.blueTouchInput.dy
-          : this.blueMouseInput.dy,
+    const combinedKeyInput: PlayerInput = {
+      dx: this.orangeKeyInput.dx !== 0 ? this.orangeKeyInput.dx : this.blueKeyInput.dx,
+      dy: this.orangeKeyInput.dy !== 0 ? this.orangeKeyInput.dy : this.blueKeyInput.dy,
     };
 
     let finalOrangeInput: PlayerInput;
     let finalBlueInput: PlayerInput;
 
     if (this.mode === "1v1") {
-      finalOrangeInput = orangeInput;
-      finalBlueInput = blueInputLocal;
+      finalOrangeInput = pickInput(this.orangeKeyInput, this.orangeTouchInput, this.orangeMouseInput);
+      finalBlueInput = pickInput(this.blueKeyInput, this.blueTouchInput, this.blueMouseInput);
     } else if (this.mode === "bot") {
-      finalOrangeInput = orangeInput;
+      finalOrangeInput = pickInput(combinedKeyInput, this.orangeTouchInput, this.orangeMouseInput);
       finalBlueInput = this.botController?.update(this.simulation.state, dt) ?? { dx: 0, dy: 0 };
     } else {
-      // Online mode: Local player controls their assigned character
-      const localInput: PlayerInput =
-        this.localPlayerRole === "orange" ? orangeInput : blueInputLocal;
+      // Online mode: Local player controls their assigned character with WASD, Arrow Keys, Touch, or Mouse
+      const localTouch =
+        this.localPlayerRole === "orange" ? this.orangeTouchInput : this.blueTouchInput;
+      const localMouse =
+        this.localPlayerRole === "orange" ? this.orangeMouseInput : this.blueMouseInput;
+
+      const localInput = pickInput(combinedKeyInput, localTouch, localMouse);
 
       if (this.localPlayerRole === "orange") {
         finalOrangeInput = localInput;
@@ -357,8 +362,13 @@ export class DodgeArenaScene extends Phaser.Scene {
         finalBlueInput = localInput;
       }
 
-      // Send local input across network if changed or throttled
-      this.sendOnlineInput(localInput, _time);
+      // Send local input across network if player is alive (or send final stop on elimination)
+      const localPlayer = this.simulation.state.players[this.localPlayerRole];
+      if (localPlayer?.isAlive) {
+        this.sendOnlineInput(localInput, _time);
+      } else if (this.lastSentInput.dx !== 0 || this.lastSentInput.dy !== 0) {
+        this.sendOnlineInput({ dx: 0, dy: 0 }, _time);
+      }
     }
 
     // 4. Step pure simulation
@@ -499,25 +509,71 @@ export class DodgeArenaScene extends Phaser.Scene {
     this.drawTouchControls();
   }
 
-  public applyRemoteInput(role: DodgePlayerColor, input: PlayerInput): void {
+  public applyRemoteInput(
+    role: DodgePlayerColor,
+    input: PlayerInput & { x?: number; y?: number }
+  ): void {
     if (this.mode !== "online") return;
-    this.remoteInput = input;
+    if (role === this.localPlayerRole) return;
+    this.remoteInput = { dx: input.dx, dy: input.dy };
+
+    if (typeof input.x === "number" && typeof input.y === "number") {
+      const remotePlayer = this.simulation.state.players[role];
+      if (remotePlayer && remotePlayer.isAlive) {
+        const clampedX = Phaser.Math.Clamp(
+          input.x,
+          ARENA_LEFT + PLAYER_RADIUS,
+          ARENA_RIGHT - PLAYER_RADIUS
+        );
+        const clampedY = Phaser.Math.Clamp(
+          input.y,
+          ARENA_TOP + PLAYER_RADIUS,
+          ARENA_BOTTOM - PLAYER_RADIUS
+        );
+        const dist = Math.hypot(clampedX - remotePlayer.x, clampedY - remotePlayer.y);
+        if (dist > 48) {
+          remotePlayer.x = clampedX;
+          remotePlayer.y = clampedY;
+        } else if (dist > 4) {
+          remotePlayer.x += (clampedX - remotePlayer.x) * 0.25;
+          remotePlayer.y += (clampedY - remotePlayer.y) * 0.25;
+        }
+      }
+    }
   }
 
   private sendOnlineInput(input: PlayerInput, now: number): void {
     if (!this.onlineConfig?.sendInput) return;
 
+    const timeSinceLast = now - this.lastInputSendTime;
     const hasChanged =
       Math.abs(input.dx - this.lastSentInput.dx) > 0.05 ||
       Math.abs(input.dy - this.lastSentInput.dy) > 0.05;
+    const isStopping =
+      input.dx === 0 &&
+      input.dy === 0 &&
+      (this.lastSentInput.dx !== 0 || this.lastSentInput.dy !== 0);
+    const isMoving = input.dx !== 0 || input.dy !== 0;
 
-    const timeSinceLast = now - this.lastInputSendTime;
+    // Cap continuous updates at ~25Hz (40ms) to stay safely below server rate limit (35/s),
+    // allow quick stop transitions (>=16ms), and avoid sending {0,0} spam when idle.
+    const shouldSend =
+      (isStopping && timeSinceLast >= 16) ||
+      (hasChanged && timeSinceLast >= 40) ||
+      (isMoving && timeSinceLast >= 150);
 
-    if (hasChanged || timeSinceLast >= 50) {
+    if (shouldSend) {
       this.inputSequence++;
       this.lastSentInput = { dx: input.dx, dy: input.dy };
       this.lastInputSendTime = now;
-      this.onlineConfig.sendInput(input.dx, input.dy, this.inputSequence);
+      const localPlayer = this.simulation.state.players[this.localPlayerRole];
+      this.onlineConfig.sendInput(
+        input.dx,
+        input.dy,
+        this.inputSequence,
+        localPlayer?.x,
+        localPlayer?.y
+      );
     }
   }
 
@@ -649,6 +705,12 @@ export class DodgeArenaScene extends Phaser.Scene {
             this.blueTouchOrigin = { x: pointer.x, y: pointer.y };
             this.blueTouchInput = { dx: 0, dy: 0 };
           }
+        } else if (this.mode === "online" && this.localPlayerRole === "blue") {
+          if (this.bluePointerId === null) {
+            this.bluePointerId = pointer.id;
+            this.blueTouchOrigin = { x: pointer.x, y: pointer.y };
+            this.blueTouchInput = { dx: 0, dy: 0 };
+          }
         } else {
           if (this.orangePointerId === null) {
             this.orangePointerId = pointer.id;
@@ -699,18 +761,20 @@ export class DodgeArenaScene extends Phaser.Scene {
     });
 
     const endPointer = (pointer: Phaser.Input.Pointer) => {
-      if (pointer.wasTouch) {
-        if (pointer.id === this.orangePointerId) {
-          this.orangePointerId = null;
-          this.orangeTouchOrigin = null;
-          this.orangeTouchInput = { dx: 0, dy: 0 };
-        }
-        if (pointer.id === this.bluePointerId) {
-          this.bluePointerId = null;
-          this.blueTouchOrigin = null;
-          this.blueTouchInput = { dx: 0, dy: 0 };
-        }
-      } else {
+      let clearedTouch = false;
+      if (pointer.id === this.orangePointerId) {
+        this.orangePointerId = null;
+        this.orangeTouchOrigin = null;
+        this.orangeTouchInput = { dx: 0, dy: 0 };
+        clearedTouch = true;
+      }
+      if (pointer.id === this.bluePointerId) {
+        this.bluePointerId = null;
+        this.blueTouchOrigin = null;
+        this.blueTouchInput = { dx: 0, dy: 0 };
+        clearedTouch = true;
+      }
+      if (!pointer.wasTouch && !clearedTouch) {
         this.isPointerDown = false;
         this.orangeMouseInput = { dx: 0, dy: 0 };
         this.blueMouseInput = { dx: 0, dy: 0 };
@@ -720,6 +784,45 @@ export class DodgeArenaScene extends Phaser.Scene {
     this.input.on("pointerup", endPointer);
     this.input.on("pointerupoutside", endPointer);
     this.input.on("pointercancel", endPointer);
+
+    if (typeof window !== "undefined") {
+      this.onWindowBlur = () => this.resetAllLocalInputs();
+      this.onVisibilityChange = () => {
+        if (document.hidden) {
+          this.resetAllLocalInputs();
+        }
+      };
+      window.addEventListener("blur", this.onWindowBlur);
+      document.addEventListener("visibilitychange", this.onVisibilityChange);
+    }
+  }
+
+  private resetAllLocalInputs(): void {
+    this.orangeKeyInput = { dx: 0, dy: 0 };
+    this.blueKeyInput = { dx: 0, dy: 0 };
+    this.orangeMouseInput = { dx: 0, dy: 0 };
+    this.blueMouseInput = { dx: 0, dy: 0 };
+    this.orangeTouchInput = { dx: 0, dy: 0 };
+    this.blueTouchInput = { dx: 0, dy: 0 };
+    this.orangePointerId = null;
+    this.bluePointerId = null;
+    this.orangeTouchOrigin = null;
+    this.blueTouchOrigin = null;
+    this.isPointerDown = false;
+  }
+
+  private shutdown(): void {
+    if (typeof window !== "undefined") {
+      if (this.onWindowBlur) {
+        window.removeEventListener("blur", this.onWindowBlur);
+        this.onWindowBlur = undefined;
+      }
+      if (this.onVisibilityChange) {
+        document.removeEventListener("visibilitychange", this.onVisibilityChange);
+        this.onVisibilityChange = undefined;
+      }
+    }
+    this.resetAllLocalInputs();
   }
 
   private spawnHitEffects(x: number, y: number, role: DodgePlayerColor): void {

@@ -110,6 +110,16 @@ export default function DodgeArenaGame({
     onlineRef.current = online;
   });
 
+  const isMatchStartedRef = useRef(isMatchStarted);
+  useEffect(() => {
+    isMatchStartedRef.current = isMatchStarted;
+  }, [isMatchStarted]);
+
+  const countdownRef = useRef(countdown);
+  useEffect(() => {
+    countdownRef.current = countdown;
+  }, [countdown]);
+
   const callbacksRef = useRef({ onGameOver, onScoreUpdate, onReady, onLifecycleChange });
   useEffect(() => {
     callbacksRef.current = { onGameOver, onScoreUpdate, onReady, onLifecycleChange };
@@ -130,9 +140,16 @@ export default function DodgeArenaGame({
     }
   }, []);
 
+  useEffect(() => {
+    return () => {
+      clearTimers();
+    };
+  }, [clearTimers]);
+
   // Snappy countdown runner (750ms per tick)
   const startCountdown = useCallback((onFinish: () => void) => {
     let count = 3;
+    countdownRef.current = count;
     setCountdown(count);
     dodgeAudio.playCountdown(false);
 
@@ -144,9 +161,11 @@ export default function DodgeArenaGame({
     countdownIntervalRef.current = setInterval(() => {
       count -= 1;
       if (count > 0) {
+        countdownRef.current = count;
         setCountdown(count);
         dodgeAudio.playCountdown(false);
       } else if (count === 0) {
+        countdownRef.current = 0;
         setCountdown(0); // "GO!"
         dodgeAudio.playCountdown(true);
       } else {
@@ -154,6 +173,8 @@ export default function DodgeArenaGame({
           clearInterval(countdownIntervalRef.current);
           countdownIntervalRef.current = null;
         }
+        countdownRef.current = null;
+        isMatchStartedRef.current = true;
         setCountdown(null);
         setIsMatchStarted(true);
         onFinish();
@@ -170,9 +191,14 @@ export default function DodgeArenaGame({
     sceneRef.current?.startMatch();
   }, [clearTimers, isMatchStarted, selectedMode]);
 
+  const effectiveGameOverResult: DodgePlayerColor | "draw" | null =
+    selectedMode === "online"
+      ? gameOverResult ?? (online.isGameOver ? online.gameState?.winner ?? null : null)
+      : gameOverResult;
+
   // Start match clock timer
   useEffect(() => {
-    if (!isMatchStarted || gameOverResult !== null) {
+    if (!isMatchStarted || effectiveGameOverResult !== null) {
       if (matchClockIntervalRef.current) {
         clearInterval(matchClockIntervalRef.current);
         matchClockIntervalRef.current = null;
@@ -190,7 +216,7 @@ export default function DodgeArenaGame({
         matchClockIntervalRef.current = null;
       }
     };
-  }, [isMatchStarted, gameOverResult]);
+  }, [isMatchStarted, effectiveGameOverResult]);
 
   // Mode Selection Handlers
   const handleSelectMode = useCallback(
@@ -207,6 +233,8 @@ export default function DodgeArenaGame({
         setMatchSeconds(0);
         setIsPhaserReady(false);
         setIsRemoteReadyEvent(false);
+        countdownRef.current = null;
+        isMatchStartedRef.current = false;
         setCountdown(null);
         setIsMatchStarted(false);
         online.connect();
@@ -221,6 +249,8 @@ export default function DodgeArenaGame({
         setMatchSeconds(0);
         setIsPhaserReady(false);
         setIsRemoteReadyEvent(false);
+        countdownRef.current = null;
+        isMatchStartedRef.current = false;
         setCountdown(null);
         setIsMatchStarted(false);
         callbacksRef.current.onLifecycleChange?.("playing");
@@ -241,6 +271,8 @@ export default function DodgeArenaGame({
     setMatchSeconds(0);
     setIsPhaserReady(false);
     setIsRemoteReadyEvent(false);
+    countdownRef.current = null;
+    isMatchStartedRef.current = false;
     setCountdown(null);
     setIsMatchStarted(false);
     callbacksRef.current.onLifecycleChange?.("playing");
@@ -267,6 +299,8 @@ export default function DodgeArenaGame({
     setMatchSeconds(0);
     setIsPhaserReady(false);
     setIsRemoteReadyEvent(false);
+    countdownRef.current = null;
+    isMatchStartedRef.current = false;
     setCountdown(null);
     setIsMatchStarted(false);
     callbacksRef.current.onLifecycleChange?.("pre-game");
@@ -284,6 +318,8 @@ export default function DodgeArenaGame({
     setLives({ orange: 3, blue: 3 });
     setCurrentWave(1);
     setMatchSeconds(0);
+    countdownRef.current = null;
+    isMatchStartedRef.current = false;
     setIsMatchStarted(false);
     clearTimers();
     startCountdown(() => {
@@ -316,7 +352,9 @@ export default function DodgeArenaGame({
   // Phaser Initialization Lifecycle
   const isInOnlineMatch =
     selectedMode === "online" &&
-    (online.connectionState === "in_game" || online.connectionState === "game_over") &&
+    (online.connectionState === "in_game" ||
+      online.connectionState === "game_over" ||
+      online.connectionState === "reconnecting") &&
     Boolean(online.gameState);
 
   const isOnlineLobby = !inModeSelection && selectedMode === "online" && !isInOnlineMatch;
@@ -359,21 +397,31 @@ export default function DodgeArenaGame({
       gameInstance.events.once("ready", () => {
         if (!isMounted || !gameInstance) return;
 
+        const myRole = onlineRef.current.myRole ?? "orange";
+        const isHost = onlineRef.current.isHost;
+
         const sceneData = {
           mode: selectedMode,
           difficulty,
-          localPlayerRole: onlineRef.current.myRole ?? "orange",
-          isHost: onlineRef.current.isHost,
+          localPlayerRole: myRole,
+          isHost,
           seed: onlineRef.current.gameState?.seed,
+          autoStart: selectedMode === "online" ? isMatchStartedRef.current : false,
           online: {
-            sendInput: (dx: number, dy: number, seq: number) => {
-              onlineRef.current.sendInput("move", { directionX: dx, directionY: dy, sequence: seq });
+            sendInput: (dx: number, dy: number, seq: number, x?: number, y?: number) => {
+              onlineRef.current.sendInput("move", {
+                directionX: dx,
+                directionY: dy,
+                sequence: seq,
+                x,
+                y,
+              });
             },
             sendGameEvent: (event: string, data?: unknown) => {
               onlineRef.current.sendGameEvent(event, data);
             },
-            myRole: onlineRef.current.myRole ?? "orange",
-            isHost: onlineRef.current.isHost,
+            myRole,
+            isHost,
           },
           callbacks: {
             onLivesUpdate: (updatedLives: { orange: number; blue: number }) => {
@@ -384,12 +432,26 @@ export default function DodgeArenaGame({
             },
             onGameOver: (winner: DodgePlayerColor | "draw") => {
               setGameOverResult(winner);
+              if (selectedMode === "online" && onlineRef.current.isHost) {
+                onlineRef.current.sendGameEvent("game_over", { winner });
+              }
               callbacksRef.current.onGameOver({
                 winner: winner === "draw" ? "draw" : winner === "orange" ? "Orange" : "Blue",
                 score: 0,
                 details: { winner, mode: selectedMode },
               });
               callbacksRef.current.onLifecycleChange?.("finished");
+            },
+            onSceneReady: () => {
+              if (!isMounted) return;
+              setIsPhaserReady(true);
+              if (selectedMode === "online") {
+                if (isMatchStartedRef.current) {
+                  sceneRef.current?.startMatch();
+                } else {
+                  onlineRef.current.sendReady();
+                }
+              }
             },
           },
         };
@@ -401,10 +463,6 @@ export default function DodgeArenaGame({
           sceneData
         ) as DodgeArenaScene;
         sceneRef.current = scene;
-        setIsPhaserReady(true);
-        if (selectedMode === "online") {
-          onlineRef.current.sendReady();
-        }
       });
     }
 
@@ -474,29 +532,44 @@ export default function DodgeArenaGame({
   useEffect(() => {
     if (selectedMode !== "online") return;
 
-    online.setOnRemoteInput((data) => {
+    const currentOnline = onlineRef.current;
+
+    currentOnline.setOnRemoteInput((data) => {
       const dx = data.data?.directionX ?? data.data?.dx ?? 0;
       const dy = data.data?.directionY ?? data.data?.dy ?? 0;
-      sceneRef.current?.applyRemoteInput(data.playerRole, { dx, dy });
+      sceneRef.current?.applyRemoteInput(data.playerRole, {
+        dx,
+        dy,
+        x: data.data?.x,
+        y: data.data?.y,
+      });
     });
 
-    online.setOnRemoteEvent((data) => {
+    currentOnline.setOnRemoteEvent((data) => {
       if (data.event === "player_ready") {
         setIsRemoteReadyEvent(true);
       } else if (data.event === "countdown_start") {
-        startCountdown(() => {
-          sceneRef.current?.startMatch();
-        });
+        if (!isMatchStartedRef.current && countdownRef.current === null) {
+          startCountdown(() => {
+            sceneRef.current?.startMatch();
+          });
+        }
+      } else if (data.event === "game_over") {
+        const d = data.data as { winner?: DodgePlayerColor | "draw" } | undefined;
+        if (d?.winner) {
+          setGameOverResult(d.winner);
+          sceneRef.current?.pauseGame();
+        }
       }
     });
 
     return () => {
-      online.setOnRemoteInput(null);
-      online.setOnRemoteEvent(null);
+      currentOnline.setOnRemoteInput(null);
+      currentOnline.setOnRemoteEvent(null);
     };
-  }, [selectedMode, online, startCountdown]);
+  }, [selectedMode, startCountdown]);
 
-  // Host triggers synchronized online countdown
+  // Host triggers synchronized online countdown; Guest also falls back to authoritative countdownStarted state
   const opponentPlayerId =
     online.room?.players.find((p) => p.playerId !== online.myPlayerId)?.playerId ?? null;
   const isRemoteReady = Boolean(
@@ -506,16 +579,29 @@ export default function DodgeArenaGame({
 
   useEffect(() => {
     if (selectedMode !== "online") return;
-    if (!isPhaserReady || !isRemoteReady) return;
+    if (!isPhaserReady) return;
     if (countdown !== null || isMatchStarted) return;
 
-    if (online.isHost) {
-      online.sendGameEvent("countdown_start");
+    if (online.isHost && isRemoteReady) {
+      onlineRef.current.sendGameEvent("countdown_start");
+      startCountdown(() => {
+        sceneRef.current?.startMatch();
+      });
+    } else if (!online.isHost && online.gameState?.countdownStarted) {
       startCountdown(() => {
         sceneRef.current?.startMatch();
       });
     }
-  }, [selectedMode, isPhaserReady, isRemoteReady, countdown, isMatchStarted, online, startCountdown]);
+  }, [
+    selectedMode,
+    isPhaserReady,
+    isRemoteReady,
+    countdown,
+    isMatchStarted,
+    online.isHost,
+    online.gameState?.countdownStarted,
+    startCountdown,
+  ]);
 
   // Rematch trigger in online mode
   const prevOnlineStatusRef = useRef<string | null>(null);
@@ -535,15 +621,17 @@ export default function DodgeArenaGame({
       setCurrentWave(1);
       setMatchSeconds(0);
       clearTimers();
+      isMatchStartedRef.current = false;
+      countdownRef.current = null;
       setIsMatchStarted(false);
       setCountdown(null);
       setIsRemoteReadyEvent(false);
 
       sceneRef.current?.restartGame("online", undefined, online.gameState?.seed);
-      online.sendReady();
+      onlineRef.current.sendReady();
       callbacksRef.current.onLifecycleChange?.("playing");
     }
-  }, [clearTimers, online.gameState?.status, online.gameState?.seed, online, selectedMode]);
+  }, [clearTimers, online.gameState?.status, online.gameState?.seed, selectedMode]);
 
   // Online pause/resume on disconnect grace
   useEffect(() => {
@@ -850,33 +938,37 @@ export default function DodgeArenaGame({
               />
 
               {/* Result Popup */}
-              {gameOverResult !== null && !isPopupDismissed && (
+              {effectiveGameOverResult !== null && !isPopupDismissed && (
                 <GameResultPopup
                   resultText={
-                    gameOverResult === "draw"
+                    effectiveGameOverResult === "draw"
                       ? "Draw Game"
                       : selectedMode === "bot"
-                      ? gameOverResult === "orange"
+                      ? effectiveGameOverResult === "orange"
                         ? "You Won!"
                         : "Bot Won!"
                       : selectedMode === "online"
-                      ? gameOverResult === online.myRole
+                      ? effectiveGameOverResult === online.myRole
                         ? "You Won!"
                         : "Opponent Won!"
-                      : gameOverResult === "orange"
+                      : effectiveGameOverResult === "orange"
                       ? "Orange Won!"
                       : "Blue Won!"
                   }
                   accentColor={
-                    gameOverResult === "draw"
+                    effectiveGameOverResult === "draw"
                       ? null
-                      : gameOverResult === "orange"
+                      : effectiveGameOverResult === "orange"
                       ? "#f97316"
                       : "#3b82f6"
                   }
                   playAgainText={
-                    selectedMode === "online" && online.opponentRequestedRematch
-                      ? "Accept Rematch"
+                    selectedMode === "online"
+                      ? online.hasRequestedRematch
+                        ? "Waiting for Opponent..."
+                        : online.opponentRequestedRematch
+                        ? "Accept Rematch"
+                        : "Play Again"
                       : "Play Again"
                   }
                   onPlayAgain={handleRestart}

@@ -186,6 +186,7 @@ export interface OnlineDodgeArenaState {
   winner: DodgeArenaOnlinePlayer | "draw" | null;
   playerRoles: Record<string, DodgeArenaOnlinePlayer>;
   readyPlayers?: string[];
+  countdownStarted?: boolean;
   seed: number;
   rematchRequests: string[];
   resultReason?: "win" | "draw" | "disconnect_forfeit";

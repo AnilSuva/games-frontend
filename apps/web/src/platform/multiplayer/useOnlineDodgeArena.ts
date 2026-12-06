@@ -5,6 +5,7 @@ import { useMultiplayerRoom } from "./useMultiplayerRoom";
 import type {
   DodgeArenaOnlinePlayer,
   OnlineDodgeArenaState,
+  RoomDto,
   ServerEnvelope,
 } from "./types";
 
@@ -17,6 +18,8 @@ export interface RemoteDodgeInputData {
     directionY?: number;
     dx?: number;
     dy?: number;
+    x?: number;
+    y?: number;
     sequence?: number;
   };
 }
@@ -35,12 +38,19 @@ export function useOnlineDodgeArena() {
   const myRoleRef = useRef<DodgeArenaOnlinePlayer | null>(null);
 
   const handleServerMessage = useCallback((envelope: ServerEnvelope) => {
-    if (envelope.type === "game.state") {
+    if (envelope.type === "session.ready") {
+      const payload = envelope.payload as { playerId: string };
+      myPlayerIdRef.current = payload.playerId;
+    } else if (envelope.type === "game.state") {
       const payload = envelope.payload as {
         roomId: string;
         version: number;
         gameState: OnlineDodgeArenaState;
       };
+      const pid = myPlayerIdRef.current;
+      if (pid && payload.gameState?.playerRoles?.[pid]) {
+        myRoleRef.current = payload.gameState.playerRoles[pid];
+      }
       setGameState(payload.gameState);
     } else if (envelope.type === "game.event") {
       const payload = envelope.payload as Record<string, unknown>;
@@ -64,10 +74,35 @@ export function useOnlineDodgeArena() {
     }
   }, []);
 
+  const handleRoomUpdated = useCallback((room: RoomDto) => {
+    if (room.gameState) {
+      setGameState(room.gameState as OnlineDodgeArenaState);
+    }
+  }, []);
+
   const multiplayer = useMultiplayerRoom({
     gameId: "dodge-arena",
     onMessage: handleServerMessage,
+    onRoomUpdated: handleRoomUpdated,
   });
+
+  const { connectionState, setConnectionState } = multiplayer;
+
+  useEffect(() => {
+    if (!gameState) return;
+    if (
+      gameState.status === "won" ||
+      gameState.status === "draw" ||
+      gameState.status === "abandoned"
+    ) {
+      setConnectionState("game_over");
+    } else if (
+      gameState.status === "in_progress" &&
+      connectionState !== "reconnecting"
+    ) {
+      setConnectionState("in_game");
+    }
+  }, [gameState, connectionState, setConnectionState]);
 
   // Local clock tick when disconnect grace countdown is active
   const [now, setNow] = useState<number>(() => Date.now());
@@ -153,6 +188,20 @@ export function useOnlineDodgeArena() {
     myRoleRef.current = myRole;
   }, [multiplayer.myPlayerId, myRole]);
 
+  const setOnRemoteInput = useCallback(
+    (fn: ((data: RemoteDodgeInputData) => void) | null) => {
+      onRemoteInputRef.current = fn;
+    },
+    []
+  );
+
+  const setOnRemoteEvent = useCallback(
+    (fn: ((data: RemoteDodgeGameEventData) => void) | null) => {
+      onRemoteEventRef.current = fn;
+    },
+    []
+  );
+
   const sendReady = useCallback(() => {
     sendGameEvent("player_ready");
   }, [sendGameEvent]);
@@ -198,11 +247,7 @@ export function useOnlineDodgeArena() {
     requestRematch,
     leaveRoom,
     disconnect,
-    setOnRemoteInput: (fn: ((data: RemoteDodgeInputData) => void) | null) => {
-      onRemoteInputRef.current = fn;
-    },
-    setOnRemoteEvent: (fn: ((data: RemoteDodgeGameEventData) => void) | null) => {
-      onRemoteEventRef.current = fn;
-    },
+    setOnRemoteInput,
+    setOnRemoteEvent,
   };
 }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useMultiplayerRoom } from "./useMultiplayerRoom";
 import type {
   OnlineStarCatcherState,
+  RoomDto,
   StarCatcherOnlinePlayer,
   ServerEnvelope,
 } from "./types";
@@ -29,12 +30,19 @@ export function useOnlineStarCatcher() {
   const myRoleRef = useRef<StarCatcherOnlinePlayer | null>(null);
 
   const handleServerMessage = useCallback((envelope: ServerEnvelope) => {
-    if (envelope.type === "game.state") {
+    if (envelope.type === "session.ready") {
+      const payload = envelope.payload as { playerId: string };
+      myPlayerIdRef.current = payload.playerId;
+    } else if (envelope.type === "game.state") {
       const payload = envelope.payload as {
         roomId: string;
         version: number;
         gameState: OnlineStarCatcherState;
       };
+      const pid = myPlayerIdRef.current;
+      if (pid && payload.gameState?.playerRoles?.[pid]) {
+        myRoleRef.current = payload.gameState.playerRoles[pid];
+      }
       setGameState(payload.gameState);
     } else if (envelope.type === "game.event") {
       const payload = envelope.payload as Record<string, unknown>;
@@ -58,10 +66,31 @@ export function useOnlineStarCatcher() {
     }
   }, []);
 
+  const handleRoomUpdated = useCallback((room: RoomDto) => {
+    if (room.gameState) {
+      setGameState(room.gameState as OnlineStarCatcherState);
+    }
+  }, []);
+
   const multiplayer = useMultiplayerRoom({
     gameId: "star-catcher",
     onMessage: handleServerMessage,
+    onRoomUpdated: handleRoomUpdated,
   });
+
+  const { connectionState, setConnectionState } = multiplayer;
+
+  useEffect(() => {
+    if (!gameState) return;
+    if (gameState.status === "won" || gameState.status === "abandoned") {
+      setConnectionState("game_over");
+    } else if (
+      gameState.status === "in_progress" &&
+      connectionState !== "reconnecting"
+    ) {
+      setConnectionState("in_game");
+    }
+  }, [gameState, connectionState, setConnectionState]);
 
   // Local clock tick when disconnect grace countdown is active
   const [now, setNow] = useState<number>(() => Date.now());

@@ -298,6 +298,12 @@ export function useMultiplayerRoom({
           );
           setErrorMessage(friendlyMessage);
 
+          const isFatalRoomError =
+            payload.code === "ROOM_NOT_FOUND" ||
+            payload.code === "RECONNECT_EXPIRED" ||
+            payload.code === "INVALID_SESSION" ||
+            payload.code === "NOT_IN_ROOM";
+
           if (
             payload.code === "ROOM_NOT_FOUND" ||
             payload.code === "RECONNECT_EXPIRED" ||
@@ -307,7 +313,22 @@ export function useMultiplayerRoom({
             setRoom(null);
           }
 
-          setConnectionState("connected");
+          setConnectionState((prev) => {
+            const currentRoom = roomRef.current;
+            if (isFatalRoomError || !currentRoom) {
+              return "connected";
+            }
+            if (prev === "in_game" || prev === "game_over") {
+              return prev;
+            }
+            if (currentRoom.status === "in-progress") {
+              return "in_game";
+            }
+            if (currentRoom.status === "completed") {
+              return "game_over";
+            }
+            return "connected";
+          });
           break;
         }
 

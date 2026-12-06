@@ -13,6 +13,7 @@ export interface DodgeArenaGameState {
   winner: DodgeArenaPlayer | "draw" | null;
   playerRoles: Record<string, DodgeArenaPlayer>;
   readyPlayers: string[];
+  countdownStarted?: boolean;
   seed: number;
   rematchRequests: string[];
   resultReason?: "win" | "draw" | "disconnect_forfeit";

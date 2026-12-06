@@ -40,6 +40,7 @@ export class DodgeArenaAdapter
       winner: null,
       playerRoles,
       readyPlayers: [],
+      countdownStarted: false,
       seed: Math.floor(Math.random() * 1000000),
       rematchRequests: [],
       matchStartTime: Date.now(),
@@ -186,6 +187,24 @@ export class DodgeArenaAdapter
     }
 
     if (action.type === "EVENT") {
+      if (action.event === "countdown_start") {
+        const nextState: DodgeArenaGameState = {
+          ...state,
+          countdownStarted: true,
+        };
+
+        return {
+          nextState,
+          events: [
+            {
+              type: "game_event",
+              event: "countdown_start",
+              data: action.data,
+            },
+          ],
+        };
+      }
+
       if (action.event === "player_ready") {
         const nextReady = state.readyPlayers.includes(playerId)
           ? state.readyPlayers
@@ -330,6 +349,7 @@ export class DodgeArenaAdapter
           winner: null,
           playerRoles: state.playerRoles,
           readyPlayers: [],
+          countdownStarted: false,
           seed: Math.floor(Math.random() * 1000000),
           rematchRequests: [],
           matchStartTime: Date.now(),
