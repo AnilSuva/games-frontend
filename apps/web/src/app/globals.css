@@ -260,6 +260,49 @@ button:disabled, [role="button"][aria-disabled="true"] {
   }
 }
 
+/* ── Quick Reaction Floating Bubbles (GPU transform + opacity only) ── */
+.reaction-bubble-float {
+  animation: reactionBubbleFloat 2.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+@keyframes reactionBubbleFloat {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.86);
+  }
+  15% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  85% {
+    opacity: 1;
+    transform: translate3d(0, -18px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -18px, 0) scale(0.96);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reaction-bubble-float {
+    animation: reactionBubbleFade 2.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+    transform: none;
+  }
+  @keyframes reactionBubbleFade {
+    0%,
+    14% {
+      opacity: 0;
+    }
+    15%,
+    85% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+}
+
 /* ── Winning line draw animation (Tic-Tac-Toe & Connect Four) ── */
 .winning-line-anim {
   stroke-dasharray: 120;

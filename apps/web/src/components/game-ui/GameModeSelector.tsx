@@ -6,6 +6,10 @@ import { soundManager } from "@/platform/audio";
 import { enterFullscreenIfAllowed } from "@/platform/fullscreen/fullscreenManager";
 import { haptics } from "@/platform/haptics/haptics";
 import { TactileSurface } from "./tactile/TactileSurface";
+import {
+  clearRoomCodeFromCurrentUrl,
+  readRoomCodeFromCurrentUrl,
+} from "@/platform/multiplayer/inviteLink";
 
 function ModeCartridgeIcon({ modeId }: { modeId: string }) {
   const lower = modeId.toLowerCase();
@@ -100,6 +104,8 @@ export interface GameModeSelectorProps {
 
 type Screen = "main" | "config";
 
+const ONLINE_MODE_ID_RE = /online|multi/;
+
 /**
  * Standardized OmniPlay game mode selection card.
  *
@@ -125,10 +131,16 @@ export function GameModeSelector({
   const [currentScreen, setCurrentScreen] = useState<Screen>("main");
   const [activeModeId, setActiveModeId] = useState<string | null>(null);
   const [configValue, setConfigValue] = useState<string>("");
+  const [inviteCode, setInviteCode] = useState<string | null>(
+    () => readRoomCodeFromCurrentUrl()
+  );
 
   const activeMode = activeModeId
     ? modes.find((m) => m.id === activeModeId)
     : null;
+
+  const onlineMode = modes.find((m) => !m.disabled && ONLINE_MODE_ID_RE.test(m.id));
+  const hasOnlineMode = Boolean(onlineMode);
 
   const handleSwitchScreen = (screen: Screen) => {
     setCurrentScreen(screen);
@@ -162,12 +174,54 @@ export function GameModeSelector({
     handleSwitchScreen("main");
   };
 
+  const handleDismissInvite = () => {
+    haptics.tap();
+    setInviteCode(null);
+    clearRoomCodeFromCurrentUrl();
+  };
+
+  const handleJoinInviteRoom = () => {
+    if (!onlineMode) return;
+    haptics.tap();
+    soundManager.play("buttonClick");
+    void enterFullscreenIfAllowed();
+    onSelectMode(onlineMode.id);
+  };
+
   return (
     <div
       className={`tactile-card relative z-10 w-full max-w-sm sm:max-w-md mx-auto bg-white/95 backdrop-blur-md border border-[#e6e3dc] rounded-2xl sm:rounded-3xl p-6 sm:p-8 flex flex-col items-center text-center ${className}`}
     >
       {currentScreen === "main" ? (
         <div className="w-full flex flex-col items-center space-y-6 sm:space-y-8">
+          {/* Room Invite Card (shown when a ?room=CODE link was opened) */}
+          {inviteCode && hasOnlineMode && (
+            <div className="w-full max-w-xs sm:max-w-sm mx-auto space-y-3">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold uppercase tracking-wider">
+                Room Invite · {inviteCode}
+              </div>
+              <div className="flex flex-col items-center gap-2">
+                <TactileSurface
+                  as="button"
+                  type="button"
+                  onClick={handleJoinInviteRoom}
+                  className="tactile-btn group w-full min-h-[48px] sm:min-h-[52px] px-6 py-3 rounded-xl sm:rounded-2xl bg-[#1c1917] hover:bg-[#322f2c] active:bg-black text-white font-semibold text-sm sm:text-base tracking-wide cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <span className="relative z-10">Join Room {inviteCode}</span>
+                  <span className="relative z-10 text-xs">→</span>
+                </TactileSurface>
+                <button
+                  type="button"
+                  onClick={handleDismissInvite}
+                  aria-label="Dismiss invite"
+                  className="text-[#9c978e] hover:text-emerald-900 text-xs font-bold px-1.5 py-0.5 cursor-pointer transition-colors"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Header */}
           <div className="w-full space-y-1.5 sm:space-y-2">
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1c1917]">

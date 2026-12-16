@@ -24,6 +24,12 @@ export interface RoomPlayerDto {
 
 export type RoomStatus = "waiting" | "in-progress" | "completed" | "abandoned";
 
+export interface SessionScore {
+  wins: Record<string, number>;
+  draws: number;
+  matchesPlayed: number;
+}
+
 export interface RoomDto {
   roomId: string;
   roomCode: string;
@@ -38,6 +44,8 @@ export interface RoomDto {
   version: number;
   createdAt: number;
   gameState?: unknown;
+  sessionScore?: SessionScore;
+  rematchReadyPlayerIds?: string[];
 }
 
 export interface StoredRoomInfo {
@@ -521,4 +529,32 @@ export interface ClientEnvelope<T = unknown> {
   type: string;
   requestId: string;
   payload: T;
+}
+
+// ─── Quick Reaction types (mirrors server protocol) ──────────────────────────
+
+export const REACTION_IDS = ["fire", "laugh", "shock", "clap", "skull", "zap"] as const;
+export type ReactionId = (typeof REACTION_IDS)[number];
+
+export interface SendReactionPayload {
+  roomCode: string;
+  reaction: ReactionId;
+}
+
+export interface PlayerReactionPayload {
+  roomCode: string;
+  playerId: string;
+  playerName: string;
+  reaction: ReactionId;
+  sentAt: number;
+}
+
+export interface ReactionBubble {
+  id: string;
+  playerId: string;
+  playerName: string;
+  reaction: ReactionId;
+  emoji: string;
+  isSelf: boolean;
+  createdAt: number;
 }

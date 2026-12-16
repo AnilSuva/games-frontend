@@ -6,6 +6,7 @@ import {
   getNeighborRecoil,
 } from "../src/components/game-ui/tactile/boardPhysics.ts";
 import { haptics } from "../src/platform/haptics/haptics.ts";
+import { soundManager } from "../src/platform/audio/soundManager.ts";
 
 function installMockNavigator(vibrateImpl) {
   const prevDesc = Object.getOwnPropertyDescriptor(globalThis, "navigator");
@@ -211,4 +212,79 @@ test("haptics: safely no-ops without navigator.vibrate and triggers patterns whe
   haptics.setEnabled(false);
   assert.equal(haptics.tap(), false);
   assert.equal(recorded.length, 5);
+});
+
+test("soundManager & haptics: persist preferences safely to localStorage and notify subscribers", (t) => {
+  const store = new Map();
+  const prevWindowDesc = Object.getOwnPropertyDescriptor(globalThis, "window");
+
+  Object.defineProperty(globalThis, "window", {
+    value: {
+      localStorage: {
+        getItem: (key) => (store.has(key) ? store.get(key) : null),
+        setItem: (key, val) => store.set(key, String(val)),
+      },
+    },
+    configurable: true,
+    writable: true,
+  });
+
+  t.after(() => {
+    soundManager.setMuted(false);
+    haptics.setEnabled(true);
+    if (prevWindowDesc) {
+      Object.defineProperty(globalThis, "window", prevWindowDesc);
+    } else {
+      delete globalThis.window;
+    }
+  });
+
+  let soundEvents = 0;
+  let hapticEvents = 0;
+  const unsubSound = soundManager.subscribe(() => {
+    soundEvents += 1;
+  });
+  const unsubHaptics = haptics.subscribe(() => {
+    hapticEvents += 1;
+  });
+  t.after(() => {
+    unsubSound();
+    unsubHaptics();
+  });
+
+  soundManager.setMuted(false);
+  assert.equal(soundManager.isMuted(), false);
+  assert.equal(store.get("omniplay_sound_enabled"), "true");
+
+  assert.equal(soundManager.toggleMute(), true);
+  assert.equal(soundManager.isMuted(), true);
+  assert.equal(store.get("omniplay_sound_enabled"), "false");
+  assert.equal(soundEvents, 2);
+
+  haptics.setEnabled(false);
+  assert.equal(haptics.isEnabled(), false);
+  assert.equal(store.get("omniplay_haptics_enabled"), "false");
+  assert.equal(haptics.toggle(), true);
+  assert.equal(haptics.isEnabled(), true);
+  assert.equal(store.get("omniplay_haptics_enabled"), "true");
+  assert.equal(hapticEvents, 2);
+
+  // Private-browsing localStorage throwing errors must not throw on mute/toggle
+  Object.defineProperty(globalThis, "window", {
+    value: {
+      localStorage: {
+        getItem() {
+          throw new Error("QuotaExceededError");
+        },
+        setItem() {
+          throw new Error("QuotaExceededError");
+        },
+      },
+    },
+    configurable: true,
+    writable: true,
+  });
+
+  assert.doesNotThrow(() => soundManager.setMuted(true));
+  assert.doesNotThrow(() => haptics.setEnabled(false));
 });

@@ -12,7 +12,9 @@ import type {
 import { GameHUD } from "./GameHUD";
 import { GameHost } from "./GameHost";
 import { PauseModal } from "./PauseModal";
+import { QuickReactionOverlay } from "@/components/game-ui/QuickReactions";
 import { useGameFullscreenLifecycle } from "@/platform/fullscreen/useFullscreen";
+import { useWakeLock } from "@/platform/wakelock/useWakeLock";
 
 interface GameContainerProps {
   game: GameMetadata;
@@ -61,6 +63,9 @@ export function GameContainer({ game }: GameContainerProps) {
     game.supportedModes[0] || "local-2p"
   );
   const [turnPlayer, setTurnPlayer] = useState<TurnAccent | null>(null);
+
+  // Keep mobile & desktop screens awake only during live, unpaused gameplay.
+  useWakeLock(lifecycle === "playing" && !isPaused);
 
   const activeTheme: TurnAuraTheme | null =
     lifecycle === "playing" ? resolveTurnTheme(turnPlayer) : null;
@@ -151,6 +156,9 @@ export function GameContainer({ game }: GameContainerProps) {
         onRestart={handleRestart}
         turnTheme={activeTheme}
       />
+
+      {/* Floating reaction bubbles (pointer-events-none, never blocks gameplay) */}
+      <QuickReactionOverlay />
 
       {/* Active Game Cartridge Frame */}
       <div className="active-game-stage relative z-10 flex min-h-0 flex-1 items-center justify-center overflow-hidden px-1.5 py-1 sm:px-4 sm:py-2">

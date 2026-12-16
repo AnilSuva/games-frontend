@@ -7,6 +7,8 @@ import {
   type SoundEffectName,
 } from "./config";
 
+const SOUND_STORAGE_KEY = "omniplay_sound_enabled";
+
 /**
  * Small, lightweight, reusable sound manager for Next.js, React, and Phaser.
  *
@@ -27,11 +29,89 @@ class SoundManager {
   private decodedAudioBuffers: Map<SoundEffectName, AudioBuffer> = new Map();
   private decodedSoundPreloads: Map<string, Promise<void>> = new Map();
   private activeSpinTickSources = new Set<AudioBufferSourceNode>();
+  private phaserSoundManagers = new Set<Phaser.Sound.BaseSoundManager>();
+  private mutedOverride: boolean | null = null;
+  private listeners = new Set<() => void>();
 
   constructor() {
     if (typeof window !== "undefined") {
       this.setupUserGestureUnlock();
     }
+  }
+
+  private readMutedPreference(): boolean {
+    if (this.mutedOverride !== null) {
+      return this.mutedOverride;
+    }
+    if (typeof window === "undefined") {
+      return false;
+    }
+    try {
+      const stored = window.localStorage?.getItem(SOUND_STORAGE_KEY);
+      if (stored === "false" || stored === "0") {
+        return true;
+      }
+    } catch {
+      // Ignore storage access errors (private browsing / sandboxed iframes).
+    }
+    return false;
+  }
+
+  public isMuted(): boolean {
+    return this.readMutedPreference();
+  }
+
+  public setMuted(muted: boolean): void {
+    this.mutedOverride = muted;
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage?.setItem(SOUND_STORAGE_KEY, String(!muted));
+      } catch {
+        // Ignore storage access errors.
+      }
+    }
+
+    if (muted) {
+      this.stopSpinTicks();
+    }
+
+    for (const pool of this.audioPools.values()) {
+      for (const audio of pool) {
+        audio.muted = muted;
+        if (muted && !audio.paused) {
+          try {
+            audio.pause();
+          } catch {
+            // Ignore pause failures on uninitialized audio elements.
+          }
+        }
+      }
+    }
+
+    for (const soundMgr of this.phaserSoundManagers) {
+      try {
+        soundMgr.mute = muted;
+      } catch {
+        // Ignore disposed Phaser sound manager instances.
+      }
+    }
+
+    for (const listener of this.listeners) {
+      listener();
+    }
+  }
+
+  public toggleMute(): boolean {
+    const nextMuted = !this.isMuted();
+    this.setMuted(nextMuted);
+    return nextMuted;
+  }
+
+  public subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   /**
@@ -72,6 +152,7 @@ class SoundManager {
       for (let i = 0; i < this.poolSize; i++) {
         const audio = new Audio(src);
         audio.preload = "auto";
+        audio.muted = this.isMuted();
         pool.push(audio);
       }
       this.audioPools.set(name, pool);
@@ -85,7 +166,7 @@ class SoundManager {
    * Dynamically converts the 0-100 percentage from SOUND_CONFIG to 0.0-1.0 volume.
    */
   public play(name: SoundEffectName): void {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || this.isMuted()) return;
 
     const volume = getSoundVolume(name);
     if (volume <= 0) return;
@@ -207,6 +288,7 @@ class SoundManager {
   }
 
   public playSpinTick(tickNumber: number, timeOffsetSec = 0): void {
+    if (this.isMuted()) return;
     if (!Number.isInteger(tickNumber) || tickNumber < 1 || tickNumber > SPIN_TICK_SOUND_NAMES.length) {
       return;
     }
@@ -220,6 +302,7 @@ class SoundManager {
     activeSources?: Set<AudioBufferSourceNode>,
     timeOffsetSec = 0
   ): boolean {
+    if (this.isMuted()) return false;
     const context = this.webAudioContext;
     const buffer = this.decodedAudioBuffers.get(name);
     if (!context || context.state !== "running" || !buffer) return false;
@@ -272,8 +355,18 @@ class SoundManager {
   ): Phaser.Sound.BaseSound | null {
     if (!scene || !scene.sound) return null;
     try {
+      const soundMgr = scene.sound;
+      if (!this.phaserSoundManagers.has(soundMgr)) {
+        this.phaserSoundManagers.add(soundMgr);
+        const cleanup = () => {
+          this.phaserSoundManagers.delete(soundMgr);
+        };
+        scene.events?.once("shutdown", cleanup);
+        scene.events?.once("destroy", cleanup);
+      }
+      soundMgr.mute = this.isMuted();
       const volume = getSoundVolume(name);
-      return scene.sound.add(name, { volume });
+      return soundMgr.add(name, { volume });
     } catch {
       return null;
     }

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import type { GameMetadata } from "@/platform/registry/types";
 import { soundManager } from "@/platform/audio";
 import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
+import { useServerWarmup } from "@/platform/multiplayer/serverWakeup";
 import {
   type CatalogFilterId,
   filterCatalogGames,
@@ -20,6 +21,11 @@ interface CatalogDashboardProps {
 export function CatalogDashboard({ games }: CatalogDashboardProps) {
   const [activeFilter, setActiveFilter] = useState<CatalogFilterId>("all");
   const [searchQuery, setSearchQuery] = useState("");
+
+  // Silent background warm-up ping as soon as the catalog opens.
+  // No visible UI here — purely pre-warms the Render host before a user
+  // enters an online match.
+  useServerWarmup(true);
 
   const counts = useMemo(() => getCatalogFilterCounts(games), [games]);
   const chips = useMemo(() => getCatalogFilterChips(games), [games]);

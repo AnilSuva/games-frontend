@@ -9,12 +9,14 @@ import type {
   GameMovePayload,
   GameRematchPayload,
   GameShotPayload,
+  ReactionId,
   ReturnToLobbyPayload,
   RoomCreatePayload,
   RoomJoinPayload,
   RoomLeavePayload,
   RoomReconnectPayload,
   SessionIdentifyPayload,
+  SendReactionPayload,
   StartGamePayload,
   UpdateRoomSettingsPayload,
 } from "../types/index.js";
@@ -154,6 +156,11 @@ export const gameShotSchema = z.object({
   seq: z.number().int().optional(),
 });
 
+export const sendReactionSchema = z.object({
+  roomCode: z.string().trim().min(1).max(16).optional(),
+  reaction: z.enum(["fire", "laugh", "shock", "clap", "skull", "zap"]),
+});
+
 export const gameRematchSchema = z.object({
   roomId: z.string().min(1).max(64),
 });
@@ -190,6 +197,7 @@ const baseEnvelopeSchema = z.object({
     "game.input",
     "game.event",
     "game.shot",
+    "send_reaction",
   ]),
   requestId: z.string().min(1).max(64),
   payload: z.unknown().default({}),
@@ -211,7 +219,8 @@ export type ValidatedClientMessage =
   | (ClientEnvelope<GameRematchPayload> & { type: "game.rematch" })
   | (ClientEnvelope<GameInputPayload> & { type: "game.input" })
   | (ClientEnvelope<GameEventPayload> & { type: "game.event" })
-  | (ClientEnvelope<GameShotPayload> & { type: "game.shot" });
+  | (ClientEnvelope<GameShotPayload> & { type: "game.shot" })
+  | (ClientEnvelope<SendReactionPayload> & { type: "send_reaction" });
 
 export type ParseResult =
   | { success: true; message: ValidatedClientMessage }
@@ -589,6 +598,27 @@ export function parseClientMessage(
         message: {
           version: PROTOCOL_VERSION,
           type: "game.shot",
+          requestId: envelope.requestId,
+          payload: res.data,
+        },
+      };
+    }
+
+    case "send_reaction": {
+      const res = sendReactionSchema.safeParse(payload);
+      if (!res.success) {
+        return {
+          success: false,
+          code: "INVALID_MESSAGE",
+          error: res.error.issues[0]?.message ?? "Invalid send_reaction payload",
+          requestId: envelope.requestId,
+        };
+      }
+      return {
+        success: true,
+        message: {
+          version: PROTOCOL_VERSION,
+          type: "send_reaction",
           requestId: envelope.requestId,
           payload: res.data,
         },

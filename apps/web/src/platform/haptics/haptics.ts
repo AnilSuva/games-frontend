@@ -5,9 +5,11 @@
  * iOS Safari, or environments where vibration is disabled/unsupported.
  */
 
-const HAPTICS_STORAGE_KEY = "omniplay:haptics";
+const HAPTICS_STORAGE_KEY = "omniplay_haptics_enabled";
+const LEGACY_HAPTICS_STORAGE_KEY = "omniplay:haptics";
 
 let hapticsEnabledOverride: boolean | null = null;
+const hapticsListeners = new Set<() => void>();
 
 function readHapticsPreference(): boolean {
   if (hapticsEnabledOverride !== null) {
@@ -17,7 +19,9 @@ function readHapticsPreference(): boolean {
     return false;
   }
   try {
-    const stored = window.localStorage?.getItem(HAPTICS_STORAGE_KEY);
+    const stored =
+      window.localStorage?.getItem(HAPTICS_STORAGE_KEY) ??
+      window.localStorage?.getItem(LEGACY_HAPTICS_STORAGE_KEY);
     if (stored === "false" || stored === "0") {
       return false;
     }
@@ -64,6 +68,22 @@ export const haptics = {
         // Ignore storage errors.
       }
     }
+    for (const listener of hapticsListeners) {
+      listener();
+    }
+  },
+
+  toggle(): boolean {
+    const nextEnabled = !readHapticsPreference();
+    haptics.setEnabled(nextEnabled);
+    return nextEnabled;
+  },
+
+  subscribe(listener: () => void): () => void {
+    hapticsListeners.add(listener);
+    return () => {
+      hapticsListeners.delete(listener);
+    };
   },
 
   isEnabled(): boolean {

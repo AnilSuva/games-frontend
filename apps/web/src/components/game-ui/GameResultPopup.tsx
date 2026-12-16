@@ -6,6 +6,8 @@ import { soundManager } from "@/platform/audio";
 import { haptics } from "@/platform/haptics/haptics";
 import { TactileSurface, TapRippleLayer } from "./tactile/TactileSurface";
 import { useTapRipple } from "./tactile/useTapRipple";
+import { useSessionScore } from "@/platform/multiplayer/sessionStore";
+import type { SessionScore } from "@/platform/multiplayer/types";
 
 interface GameResultPopupProps {
   /** Result label (e.g. "Orange won", "Blue won", "Draw") */
@@ -22,6 +24,14 @@ interface GameResultPopupProps {
   playAgainText?: string;
   /** Optional callback invoked when the user clicks Home before navigation */
   onHome?: () => void;
+  /** Optional session score (wins/draws/matchesPlayed keyed by playerId) */
+  sessionScore?: SessionScore;
+  /** PlayerIds currently ready for rematch */
+  rematchReadyPlayerIds?: string[];
+  /** The current player's id (for "You" label in scoreboard) */
+  myPlayerId?: string;
+  /** The opponent player's id (for "Opponent" label in scoreboard) */
+  opponentPlayerId?: string;
 }
 
 const CONFETTI_PARTICLES = [
@@ -47,11 +57,29 @@ export function GameResultPopup({
   homeHref = "/",
   playAgainText = "Play Again",
   onHome,
+  sessionScore: propsSessionScore,
+  rematchReadyPlayerIds: propsRematchReady,
+  myPlayerId: propsMyPlayerId,
+  opponentPlayerId: propsOpponentPlayerId,
 }: GameResultPopupProps) {
   const homeRipple = useTapRipple();
   const isVictoryCelebration =
     Boolean(accentColor) &&
     !/(defeat|lose|lost|bot won|opponent won|forfeit)/i.test(resultText);
+
+  // Read session score from external store (fallback to props if provided).
+  const session = useSessionScore();
+  const score = propsSessionScore ?? session.sessionScore;
+  const rematchReady =
+    propsRematchReady ?? session.rematchReadyPlayerIds;
+  const myId = propsMyPlayerId ?? session.myPlayerId;
+  const opponentId = propsOpponentPlayerId;
+
+  const myWins = myId ? score.wins[myId] ?? 0 : 0;
+  const opponentWins = opponentId ? score.wins[opponentId] ?? 0 : 0;
+  const draws = score.draws;
+  const isRematchRequested = rematchReady.includes(myId ?? "");
+  const opponentRematchRequested = rematchReady.includes(opponentId ?? "");
 
   const handlePlayAgain = () => {
     soundManager.play("buttonClick");
@@ -68,6 +96,8 @@ export function GameResultPopup({
     soundManager.play("buttonClick");
     onHome?.();
   };
+
+  const isOpponentWaiting = opponentRematchRequested && !isRematchRequested;
 
   return (
     <div
@@ -152,16 +182,45 @@ export function GameResultPopup({
           </TactileSurface>
         </div>
 
+        {/* Session Scoreboard (shown only when a session score exists) */}
+        {score.matchesPlayed > 0 && (
+          <div className="relative z-10 flex items-center justify-between px-1 py-1.5 bg-[#faf9f6] border border-[#e6e3dc] rounded-lg">
+            <span className="text-xs font-medium text-[#6b665f]">
+              {myId ? "You" : "Player 1"}
+            </span>
+            <span className="text-xs font-mono font-bold text-[#1c1917]">
+              {myWins} – {opponentWins}
+            </span>
+            <span className="text-xs font-medium text-[#6b665f]">
+              {opponentId ? "Opponent" : "Player 2"}
+            </span>
+            {draws > 0 && (
+              <span className="text-xs text-[#9c978e]">
+                {draws} D
+              </span>
+            )}
+          </div>
+        )}
+
         {/* Action Buttons */}
         <div className="relative z-10 flex flex-col gap-2 pt-0.5">
           <TactileSurface
             as="button"
             type="button"
             onClick={handlePlayAgain}
+            disabled={isRematchRequested}
             rippleColor="rgba(255, 255, 255, 0.25)"
-            className="tactile-btn w-full py-2.5 px-4 rounded-xl text-xs font-semibold text-white bg-[#1c1917] sm:hover:bg-[#322f2c] active:bg-black cursor-pointer flex items-center justify-center"
+            className={`tactile-btn w-full py-2.5 px-4 rounded-xl text-xs font-semibold text-white bg-[#1c1917] sm:hover:bg-[#322f2c] active:bg-black cursor-pointer flex items-center justify-center transition-colors ${
+              isRematchRequested ? "opacity-50 pointer-events-none" : ""
+            }`}
           >
-            <span className="relative z-10">{playAgainText}</span>
+            <span className="relative z-10">
+              {isRematchRequested
+                ? "Waiting for opponent…"
+                : isOpponentWaiting
+                ? "Accept Rematch"
+                : playAgainText}
+            </span>
           </TactileSurface>
 
           <Link

@@ -16,6 +16,8 @@ export class RoomManager {
   private playerToRoomId = new Map<string, string>();
   private reconnectManager = new ReconnectManager();
   private turnTimers = new Map<string, NodeJS.Timeout>();
+  // Per (roomId, playerId) reaction cooldown timestamps (anti-spam).
+  private reactionCooldowns = new Map<string, number>();
 
   constructor(
     private readonly disconnectGracePeriodMs: number = 30_000,
@@ -232,6 +234,8 @@ export class RoomManager {
 
     room.removePlayer(playerId);
     this.playerToRoomId.delete(playerId);
+    this.clearPlayerReactionCooldowns(targetRoomId, playerId);
+    this.clearPlayerRematchReady(targetRoomId, playerId);
 
     if (room.isEmpty()) {
       this.removeRoom(room.id);
@@ -460,6 +464,57 @@ export class RoomManager {
     }
   }
 
+  // ─── Reaction cooldown helpers (anti-spam) ──────────────────────────────
+
+  /** Returns whether a reaction from `playerId` in `roomId` is allowed right now. */
+  public checkReactionCooldown(
+    roomId: string,
+    playerId: string,
+    cooldownMs: number
+  ): { allowed: boolean; remainingMs: number } {
+    const key = `${roomId}:${playerId}`;
+    const last = this.reactionCooldowns.get(key);
+    const now = Date.now();
+    if (last !== undefined && now - last < cooldownMs) {
+      return { allowed: false, remainingMs: cooldownMs - (now - last) };
+    }
+    return { allowed: true, remainingMs: 0 };
+  }
+
+  /** Records that `playerId` sent a reaction in `roomId` at `timestamp`. */
+  public recordReaction(
+    roomId: string,
+    playerId: string,
+    timestamp: number = Date.now()
+  ): void {
+    this.reactionCooldowns.set(`${roomId}:${playerId}`, timestamp);
+  }
+
+  /** Clears reaction cooldown entries for a specific player in a specific room. */
+  public clearPlayerReactionCooldowns(roomId: string, playerId: string): void {
+    this.reactionCooldowns.delete(`${roomId}:${playerId}`);
+  }
+
+  /** Clears all reaction cooldown entries for a room (called on room deletion). */
+  public clearRoomReactionCooldowns(roomId: string): void {
+    const prefix = `${roomId}:`;
+    for (const key of this.reactionCooldowns.keys()) {
+      if (key.startsWith(prefix)) {
+        this.reactionCooldowns.delete(key);
+      }
+    }
+  }
+
+  /** Removes a player from rematch-ready list when they leave/disconnect. */
+  public clearPlayerRematchReady(roomId: string, playerId: string): void {
+    const room = this.roomsById.get(roomId);
+    if (!room) return;
+    room.rematchReadyPlayerIds = room.rematchReadyPlayerIds.filter((id) => id !== playerId);
+    room.touch();
+  }
+
+  // ───────────────────────────────────────────────────────────────────────
+
   public handleDisconnect(
     playerId: string,
     onGraceExpired?: (room: Room, playerLeftId: string) => void
@@ -666,6 +721,7 @@ export class RoomManager {
 
   public removeRoom(roomId: string): void {
     this.clearTurnTimer(roomId);
+    this.clearRoomReactionCooldowns(roomId);
     const room = this.roomsById.get(roomId);
     if (room) {
       for (const playerId of room.players.keys()) {

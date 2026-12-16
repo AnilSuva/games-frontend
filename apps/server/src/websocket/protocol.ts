@@ -7,10 +7,13 @@ import type { RoomManager } from "../rooms/RoomManager.js";
 import type {
   ErrorCode,
   GameStatePayload,
+  PlayerReactionPayload,
   RoomCreatedPayload,
   RoomJoinedPayload,
   RoomLeftPayload,
   RoomUpdatedPayload,
+  SendReactionPayload,
+  SessionScore,
   ServerEnvelope,
   ServerPongPayload,
   SessionReadyPayload,
@@ -19,6 +22,25 @@ import type { ValidatedClientMessage } from "../validation/messages.js";
 import type { ConnectionTracker, PlayerConnection } from "./connection.js";
 
 const defaultGameRegistry = createDefaultGameRegistry();
+
+// Anti-spam cooldown (ms) per player per room for quick reactions.
+export const REACTION_COOLDOWN_MS = 1200;
+
+/** Extract winner playerId from a completed game state (winner mark/disc → playerId). */
+function findWinnerPlayerId(room: Room, gameState: unknown): string | null {
+  const state = gameState as {
+    winner?: string | null;
+    playerMarks?: Record<string, string>;
+    playerRoles?: Record<string, string>;
+  };
+  const winnerMark = state?.winner;
+  if (!winnerMark) return null;
+  const marks = state.playerMarks ?? state.playerRoles ?? {};
+  for (const [playerId, mark] of Object.entries(marks)) {
+    if (mark === winnerMark) return playerId;
+  }
+  return null;
+}
 
 export interface ProtocolHandlerDependencies {
   sessionStore: InMemorySessionStore;
@@ -94,6 +116,26 @@ export function broadcastGameState(
     },
     connectionTracker,
     excludePlayerId
+  );
+}
+
+export function broadcastRoomUpdated(
+  room: Room,
+  gameRegistry: GameAdapterRegistry,
+  connectionTracker: ConnectionTracker,
+  reason: RoomUpdatedPayload["reason"]
+): void {
+  broadcastToRoom<RoomUpdatedPayload>(
+    room,
+    {
+      version: PROTOCOL_VERSION,
+      type: "room.updated",
+      payload: {
+        room: getSafeRoomDto(room, gameRegistry),
+        reason,
+      },
+    },
+    connectionTracker
   );
 }
 
@@ -681,6 +723,8 @@ export async function handleClientMessage(
       ) {
         room.status = "completed";
         roomManager.clearTurnTimer(room.id);
+        room.recordMatchResult(findWinnerPlayerId(room, actionResult.nextState));
+        broadcastRoomUpdated(room, gameRegistry, connectionTracker, "status_changed");
       } else {
         scheduleRoomTurnTimer(room, roomManager, connectionTracker, gameRegistry);
       }
@@ -722,6 +766,60 @@ export async function handleClientMessage(
         return;
       }
 
+      // UNO No Mercy keeps its existing host-controlled adapter-based rematch flow.
+      if (room.gameId === "uno-no-mercy") {
+        const adapter = gameRegistry.get(room.gameId);
+        if (!adapter) {
+          connection.sendError("INTERNAL_ERROR", `No game adapter registered for ${room.gameId}`, message.requestId);
+          return;
+        }
+
+        const validation = adapter.validateAction(
+          room.gameState,
+          { type: "REMATCH" },
+          connection.playerId
+        );
+
+        if (!validation.valid) {
+          const errorCode: ErrorCode =
+            validation.error === "Game is still in progress"
+              ? "GAME_NOT_OVER"
+              : "INVALID_MESSAGE";
+          connection.sendError(errorCode, validation.error ?? "Invalid rematch request", message.requestId);
+          return;
+        }
+
+        const actionResult = adapter.applyAction(
+          room.gameState,
+          { type: "REMATCH" },
+          connection.playerId
+        );
+
+        room.gameState = actionResult.nextState;
+        const nextState = actionResult.nextState as { status?: string };
+        if (nextState.status === "in_progress") {
+          room.status = "in-progress";
+        }
+
+        room.incrementVersion();
+
+        broadcastToRoom<GameStatePayload>(
+          room,
+          {
+            version: PROTOCOL_VERSION,
+            type: "game.state",
+            payload: {
+              roomId: room.id,
+              version: room.version,
+              gameState: room.gameState,
+            },
+          },
+          connectionTracker
+        );
+        break;
+      }
+
+      // Mutual rematch for 2P online games.
       const adapter = gameRegistry.get(room.gameId);
       if (!adapter) {
         connection.sendError("INTERNAL_ERROR", `No game adapter registered for ${room.gameId}`, message.requestId);
@@ -750,18 +848,22 @@ export async function handleClientMessage(
       );
 
       room.gameState = actionResult.nextState;
-      const nextState = actionResult.nextState as { status?: string };
-      if (nextState.status === "in_progress") {
-        room.status = "in-progress";
-      }
 
-      room.incrementVersion();
+      // Sync room-level rematch ready state from game state for frontend session store.
+      const rematchRequests = (room.gameState as { rematchRequests?: string[] })?.rematchRequests ?? [];
+      room.rematchReadyPlayerIds = rematchRequests;
+      room.touch();
 
+      // Broadcast room.updated so sessionStore picks up rematchReadyPlayerIds.
+      broadcastRoomUpdated(room, gameRegistry, connectionTracker, "rematch_requested");
+
+      // Broadcast game.state so clients see updated rematchRequests (and reset state when both agree).
       broadcastToRoom<GameStatePayload>(
         room,
         {
           version: PROTOCOL_VERSION,
           type: "game.state",
+          requestId: message.requestId,
           payload: {
             roomId: room.id,
             version: room.version,
@@ -770,6 +872,14 @@ export async function handleClientMessage(
         },
         connectionTracker
       );
+
+      const nextState = room.gameState as { status?: string };
+      if (nextState.status === "in_progress") {
+        room.status = "in-progress";
+        room.clearRematchState();
+        broadcastRoomUpdated(room, gameRegistry, connectionTracker, "rematch_requested");
+        scheduleRoomTurnTimer(room, roomManager, connectionTracker, gameRegistry);
+      }
       break;
     }
 
@@ -824,6 +934,8 @@ export async function handleClientMessage(
       const nextState = actionResult.nextState as { status?: string };
       if (nextState.status === "won" || nextState.status === "draw") {
         room.status = "completed";
+        room.recordMatchResult(findWinnerPlayerId(room, actionResult.nextState));
+        broadcastRoomUpdated(room, gameRegistry, connectionTracker, "status_changed");
       }
 
       room.incrementVersion();
@@ -928,6 +1040,7 @@ export async function handleClientMessage(
       const nextState = actionResult.nextState as { status?: string };
       if (nextState.status === "won" || nextState.status === "draw") {
         room.status = "completed";
+        room.recordMatchResult(findWinnerPlayerId(room, actionResult.nextState));
       }
 
       if (actionResult.events && actionResult.events.length > 0) {
@@ -1026,6 +1139,8 @@ export async function handleClientMessage(
       ) {
         room.status = "completed";
         roomManager.clearTurnTimer(room.id);
+        room.recordMatchResult(findWinnerPlayerId(room, actionResult.nextState));
+        broadcastRoomUpdated(room, gameRegistry, connectionTracker, "status_changed");
       } else {
         scheduleRoomTurnTimer(room, roomManager, connectionTracker, gameRegistry);
       }
@@ -1047,6 +1162,68 @@ export async function handleClientMessage(
       }
 
       broadcastGameState(room, connectionTracker, gameRegistry);
+      break;
+    }
+
+    case "send_reaction": {
+      if (!connection.playerId) {
+        connection.sendError("UNAUTHORIZED", "Must identify session before sending a reaction", message.requestId);
+        return;
+      }
+
+      const { roomCode, reaction } = message.payload as SendReactionPayload;
+      const targetRoomCode = roomCode ?? roomManager.getPlayerRoom(connection.playerId)?.code;
+      if (!targetRoomCode) {
+        connection.sendError("NOT_IN_ROOM", "Player is not in any room", message.requestId);
+        return;
+      }
+
+      const room = roomManager.getRoomByCode(targetRoomCode);
+      if (!room || !room.players.has(connection.playerId)) {
+        connection.sendError("NOT_IN_ROOM", "Player is not in the specified room", message.requestId);
+        return;
+      }
+
+      // Reactions allowed in waiting, playing, and finished rooms only.
+      if (room.status === "abandoned") {
+        connection.sendError("INVALID_ROOM_STATE", "Cannot send reactions in an abandoned room", message.requestId);
+        return;
+      }
+
+      // Anti-spam cooldown per player per room.
+      const cooldown = roomManager.checkReactionCooldown(room.id, connection.playerId, REACTION_COOLDOWN_MS);
+      if (!cooldown.allowed) {
+        connection.sendError(
+          "RATE_LIMITED",
+          `Reaction cooldown active. Try again in ${cooldown.remainingMs}ms.`,
+          message.requestId
+        );
+        return;
+      }
+      roomManager.recordReaction(room.id, connection.playerId);
+
+      const sessionDisplayName = connection.sessionToken
+        ? sessionStore.getSession(connection.sessionToken)?.displayName
+        : undefined;
+
+      const reactionPayload: PlayerReactionPayload = {
+        roomCode: room.code,
+        playerId: connection.playerId,
+        playerName: sessionDisplayName ?? "Player",
+        reaction,
+        sentAt: Date.now(),
+      };
+
+      broadcastToRoom<PlayerReactionPayload>(
+        room,
+        {
+          version: PROTOCOL_VERSION,
+          type: "player_reaction",
+          requestId: message.requestId,
+          payload: reactionPayload,
+        },
+        connectionTracker
+      );
       break;
     }
   }

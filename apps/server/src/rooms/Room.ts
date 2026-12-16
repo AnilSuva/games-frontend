@@ -1,4 +1,4 @@
-import type { RoomDto, RoomPlayerDto, RoomStatus } from "../types/index.js";
+import type { RoomDto, RoomPlayerDto, RoomStatus, SessionScore } from "../types/index.js";
 
 export interface RoomPlayer {
   playerId: string;
@@ -36,6 +36,9 @@ export class Room {
   public readonly createdAt: number;
   public lastActivityAt: number;
   public gameState?: unknown;
+  public sessionScore: SessionScore;
+  public rematchReadyPlayerIds: string[];
+  private _matchResultRecorded: boolean = false;
 
   constructor(options: RoomOptions) {
     this.id = options.id;
@@ -50,6 +53,8 @@ export class Room {
     this.version = 1;
     this.createdAt = Date.now();
     this.lastActivityAt = this.createdAt;
+    this.sessionScore = { wins: {}, draws: 0, matchesPlayed: 0 };
+    this.rematchReadyPlayerIds = [];
   }
 
   public addPlayer(
@@ -146,6 +151,60 @@ export class Room {
     return this.version;
   }
 
+  // ─── Session score & mutual rematch ──────────────────────────────────────
+
+  /** Record a completed match result and update cumulative session score. */
+  public recordMatchResult(winnerPlayerId: string | null): void {
+    // Single-increment guard: a finished match must never be counted twice,
+    // even if multiple game events arrive after game over.
+    if (this._matchResultRecorded) {
+      return;
+    }
+    this._matchResultRecorded = true;
+
+    this.sessionScore.matchesPlayed += 1;
+    if (winnerPlayerId) {
+      this.sessionScore.wins[winnerPlayerId] =
+        (this.sessionScore.wins[winnerPlayerId] ?? 0) + 1;
+    } else {
+      this.sessionScore.draws += 1;
+    }
+    this.rematchReadyPlayerIds = [];
+    this.touch();
+  }
+
+  /** Reset the single-increment guard so a rematch can record a fresh match. */
+  public resetMatchResultGuard(): void {
+    this._matchResultRecorded = false;
+  }
+
+  /** Mark a player as ready for rematch. Returns true when all connected players are ready. */
+  public requestRematch(playerId: string): boolean {
+    if (!this.rematchReadyPlayerIds.includes(playerId)) {
+      this.rematchReadyPlayerIds.push(playerId);
+    }
+    this.touch();
+    return this.allPlayersReadyForRematch();
+  }
+
+  /** Clear rematch ready state (e.g. when a new match starts). */
+  public clearRematchState(): void {
+    this.rematchReadyPlayerIds = [];
+    this.resetMatchResultGuard();
+    this.touch();
+  }
+
+  /** Whether every connected player has requested a rematch. */
+  public allPlayersReadyForRematch(): boolean {
+    const connectedPlayerIds = Array.from(this.players.values())
+      .filter((p) => p.connected)
+      .map((p) => p.playerId);
+    if (connectedPlayerIds.length === 0) return false;
+    return connectedPlayerIds.every((id) => this.rematchReadyPlayerIds.includes(id));
+  }
+
+  // ───────────────────────────────────────────────────────────────────────
+
   public touch(): void {
     this.lastActivityAt = Date.now();
     this.version++;
@@ -177,6 +236,8 @@ export class Room {
       version: this.version,
       createdAt: this.createdAt,
       gameState: arguments.length > 0 ? overrideGameState : this.gameState,
+      sessionScore: this.sessionScore,
+      rematchReadyPlayerIds: this.rematchReadyPlayerIds,
     };
   }
 }

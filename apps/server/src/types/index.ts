@@ -19,7 +19,16 @@ export type ErrorCode =
   | "GAME_NOT_IN_PROGRESS"
   | "GAME_NOT_OVER";
 
+export const ReactionId = ["fire", "laugh", "shock", "clap", "skull", "zap"] as const;
+export type ReactionId = (typeof ReactionId)[number];
+
 export type RoomStatus = "waiting" | "in-progress" | "completed" | "abandoned";
+
+export interface SessionScore {
+  wins: Record<string, number>;
+  draws: number;
+  matchesPlayed: number;
+}
 
 export interface RoomPlayerDto {
   playerId: string;
@@ -44,6 +53,8 @@ export interface RoomDto {
   version: number;
   createdAt: number;
   gameState?: unknown;
+  sessionScore?: SessionScore;
+  rematchReadyPlayerIds?: string[];
 }
 
 export type ClientMessageType =
@@ -63,7 +74,8 @@ export type ClientMessageType =
   | "game.rematch"
   | "game.input"
   | "game.event"
-  | "game.shot";
+  | "game.shot"
+  | "send_reaction";
 
 export type ServerMessageType =
   | "session.ready"
@@ -74,7 +86,9 @@ export type ServerMessageType =
   | "room.error"
   | "server.pong"
   | "game.state"
-  | "game.event";
+  | "game.event"
+  | "player_reaction"
+  | "session_score_updated";
 
 export interface ClientEnvelope<T = unknown> {
   version: 1;
@@ -194,6 +208,11 @@ export interface GameShotPayload {
   seq?: number;
 }
 
+export interface SendReactionPayload {
+  roomCode?: string;
+  reaction: ReactionId;
+}
+
 // Server payloads
 export interface SessionReadyPayload {
   playerId: string;
@@ -223,7 +242,8 @@ export interface RoomUpdatedPayload {
     | "settings_updated"
     | "game_started"
     | "returned_to_lobby"
-    | "status_changed";
+    | "status_changed"
+    | "rematch_requested";
 }
 
 export interface RoomLeftPayload {
@@ -246,4 +266,18 @@ export interface GameStatePayload {
   roomId: string;
   version: number;
   gameState: unknown;
+}
+
+export interface PlayerReactionPayload {
+  roomCode: string;
+  playerId: string;
+  playerName: string;
+  reaction: ReactionId;
+  sentAt: number;
+}
+
+export interface SessionScorePayload {
+  roomCode: string;
+  sessionScore: SessionScore;
+  rematchReadyPlayerIds: string[];
 }

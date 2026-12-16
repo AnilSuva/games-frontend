@@ -5,6 +5,7 @@ import { soundManager } from "@/platform/audio";
 import { enterFullscreenIfAllowed } from "@/platform/fullscreen/fullscreenManager";
 import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 import { haptics } from "@/platform/haptics/haptics";
+import { useServerWarmup } from "@/platform/multiplayer/serverWakeup";
 
 interface UnoLobbyEntryProps {
   displayName: string;
@@ -16,6 +17,8 @@ interface UnoLobbyEntryProps {
   errorMessage: string | null;
   kickedReason: "afk_timeout" | "disconnected" | null;
   onDismissKicked: () => void;
+  inviteCode?: string | null;
+  onDismissInvite?: () => void;
 }
 
 export function UnoLobbyEntry({
@@ -28,8 +31,11 @@ export function UnoLobbyEntry({
   errorMessage,
   kickedReason,
   onDismissKicked,
+  inviteCode = null,
+  onDismissInvite,
 }: UnoLobbyEntryProps) {
-  const [roomCodeInput, setRoomCodeInput] = useState("");
+  // Pre-filled from the invite link (?room=CODE) when present
+  const [roomCodeInput, setRoomCodeInput] = useState(inviteCode ?? "");
   const [localError, setLocalError] = useState<string | null>(null);
 
   const validateName = (): boolean => {
@@ -66,6 +72,39 @@ export function UnoLobbyEntry({
   };
 
   const displayedError = localError || errorMessage;
+  const isInviteJoin = inviteCode !== null && roomCodeInput === inviteCode;
+
+  const { status: warmupStatus, retry: retryWarmup } = useServerWarmup(true);
+
+  const warmupPill =
+    warmupStatus === "waking" ? (
+      <div className="w-full max-w-xs space-y-1 my-2">
+        <div className="flex items-center gap-2 px-3 py-2 rounded-full bg-amber-50 border border-amber-200">
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" aria-hidden="true" />
+          <span className="text-xs font-bold text-amber-800">
+            Waking up game server (~15s)…
+          </span>
+        </div>
+      </div>
+    ) : warmupStatus === "unreachable" ? (
+      <div className="w-full max-w-xs space-y-1 my-2">
+        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-full bg-stone-50 border border-stone-200">
+          <span className="text-xs font-bold text-stone-800">
+            Game server is taking longer than usual
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              soundManager.play("buttonClick");
+              retryWarmup();
+            }}
+            className="text-xs font-bold text-rose-700 hover:text-rose-900 px-1 cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    ) : null;
 
   return (
     <div className="w-full h-full flex items-center justify-center p-4 bg-[#f7f6f2] overflow-y-auto">
@@ -149,6 +188,7 @@ export function UnoLobbyEntry({
             {displayedError}
           </div>
         )}
+        {warmupPill}
 
         {/* Create Room */}
         <TactileSurface
@@ -163,6 +203,26 @@ export function UnoLobbyEntry({
             {isBusy ? "Connecting..." : "Create Room (Host)"}
           </span>
         </TactileSurface>
+
+        {/* Invite Banner */}
+        {inviteCode && (
+          <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-full bg-emerald-50 border border-emerald-200">
+            <p className="text-xs font-bold text-emerald-800">
+              Invited to room {inviteCode}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                haptics.tap();
+                onDismissInvite?.();
+              }}
+              aria-label="Dismiss invite"
+              className="text-emerald-600 hover:text-emerald-900 text-xs font-bold px-1 cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
+        )}
 
         {/* Divider */}
         <div className="flex items-center gap-3">
@@ -194,9 +254,15 @@ export function UnoLobbyEntry({
             as="button"
             type="submit"
             disabled={isBusy}
-            className="tactile-btn px-5 py-2.5 rounded-xl bg-white hover:bg-[#f0eee9] active:bg-[#e7e4dc] disabled:opacity-60 border border-[#e6e3dc] text-sm font-bold text-[#1c1917] cursor-pointer shrink-0"
+            className={`tactile-btn px-5 py-2.5 rounded-xl disabled:opacity-60 text-sm font-bold cursor-pointer shrink-0 ${
+              isInviteJoin
+                ? "bg-[#1c1917] hover:bg-[#322f2c] active:bg-black text-white"
+                : "bg-white hover:bg-[#f0eee9] active:bg-[#e7e4dc] border border-[#e6e3dc] text-[#1c1917]"
+            }`}
           >
-            <span className="relative z-10">Join</span>
+            <span className="relative z-10">
+              {isInviteJoin ? `Join Room ${inviteCode}` : "Join"}
+            </span>
           </TactileSurface>
         </form>
       </div>

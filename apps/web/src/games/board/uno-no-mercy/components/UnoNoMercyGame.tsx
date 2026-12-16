@@ -4,6 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import type { GameHostProps } from "@/games/common/types";
 import { createResultSoundGuard, getResultSound } from "@/games/common/resultSound";
 import { soundManager } from "@/platform/audio";
+import {
+  clearRoomCodeFromCurrentUrl,
+  readRoomCodeFromCurrentUrl,
+} from "@/platform/multiplayer/inviteLink";
 import { useOnlineUnoNoMercy } from "@/platform/multiplayer/useOnlineUnoNoMercy";
 import { haptics } from "@/platform/haptics/haptics";
 import { UnoGameTable } from "./UnoGameTable";
@@ -28,6 +32,13 @@ export function UnoNoMercyGame({
     }
   });
   const [howToPlayOpen, setHowToPlayOpen] = useState(false);
+  // Invite link (?room=CODE) read once via lazy client initializer (SSR-safe).
+  // UNO room codes are 4-digit numerics, so other shapes are ignored.
+  const [inviteCode, setInviteCode] = useState<string | null>(() => {
+    const code = readRoomCodeFromCurrentUrl();
+    return code && /^\d{4}$/.test(code) ? code : null;
+  });
+  const inviteUrlClearedRef = useRef(false);
 
   const online = useOnlineUnoNoMercy(displayName);
   const soundGuardRef = useRef(createResultSoundGuard());
@@ -45,6 +56,15 @@ export function UnoNoMercyGame({
       }
     }
   };
+
+  // Clean the invite param once a room is entered (joined or created),
+  // so a later refresh does not trap the player in an old invite URL.
+  useEffect(() => {
+    if (online.room && inviteCode && !inviteUrlClearedRef.current) {
+      inviteUrlClearedRef.current = true;
+      clearRoomCodeFromCurrentUrl();
+    }
+  }, [online.room, inviteCode]);
 
   // Register platform controller
   useEffect(() => {
@@ -213,6 +233,11 @@ export function UnoNoMercyGame({
           errorMessage={online.error}
           kickedReason={online.kickedReason}
           onDismissKicked={online.clearKickedReason}
+          inviteCode={online.room ? null : inviteCode}
+          onDismissInvite={() => {
+            clearRoomCodeFromCurrentUrl();
+            setInviteCode(null);
+          }}
         />
       )}
 

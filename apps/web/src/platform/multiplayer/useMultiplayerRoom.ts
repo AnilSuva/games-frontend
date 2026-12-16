@@ -10,11 +10,25 @@ import {
   setStoredRoomInfo,
   setStoredSessionToken,
 } from "./storage";
+import {
+  clearReactionSession,
+  pushIncomingReaction,
+  registerReactionSession,
+} from "./reactionStore";
+import {
+  clearSessionSession as clearSessionStore,
+  pushSessionScore as pushSessionScoreStore,
+  registerSessionSession as registerSessionStore,
+  setRematchReady as setRematchReadyStore,
+} from "./sessionStore";
 import type {
   ClientEnvelope,
   ConnectionState,
+  PlayerReactionPayload,
+  ReactionId,
   RoomDto,
   RoomPlayerDto,
+  RoomStatus,
   ServerEnvelope,
 } from "./types";
 
@@ -213,6 +227,25 @@ export function useMultiplayerRoom({
           onRoomUpdatedRef.current?.(payload.room, "room_created");
           setConnectionState("waiting_for_opponent");
           setErrorMessage(null);
+
+          // Register reaction session when entering an active online room.
+          if (myPlayerIdRef.current) {
+            registerReactionSession(
+              payload.room.roomCode,
+              myPlayerIdRef.current,
+              (rc, reaction) => sendMessage("send_reaction", { roomCode: rc, reaction })
+            );
+          }
+
+          // Register session score store.
+          if (myPlayerIdRef.current && payload.room.sessionScore) {
+            registerSessionStore(
+              payload.room.roomCode,
+              myPlayerIdRef.current,
+              payload.room.sessionScore
+            );
+            setRematchReadyStore(payload.room.rematchReadyPlayerIds ?? []);
+          }
           break;
         }
 
@@ -238,6 +271,25 @@ export function useMultiplayerRoom({
             setConnectionState("waiting_for_opponent");
           }
           setErrorMessage(null);
+
+          // Register reaction session when entering an active online room.
+          if (myPlayerIdRef.current) {
+            registerReactionSession(
+              payload.room.roomCode,
+              myPlayerIdRef.current,
+              (rc, reaction) => sendMessage("send_reaction", { roomCode: rc, reaction })
+            );
+          }
+
+          // Register session score store.
+          if (myPlayerIdRef.current && payload.room.sessionScore) {
+            registerSessionStore(
+              payload.room.roomCode,
+              myPlayerIdRef.current,
+              payload.room.sessionScore
+            );
+            setRematchReadyStore(payload.room.rematchReadyPlayerIds ?? []);
+          }
           break;
         }
 
@@ -248,6 +300,14 @@ export function useMultiplayerRoom({
           };
           setRoom(payload.room);
           onRoomUpdatedRef.current?.(payload.room, payload.reason);
+
+          // Sync session score & rematch ready state from server.
+          if (payload.room.sessionScore) {
+            pushSessionScoreStore(payload.room.sessionScore);
+          }
+          if (payload.room.rematchReadyPlayerIds) {
+            setRematchReadyStore(payload.room.rematchReadyPlayerIds);
+          }
 
           if (payload.reason === "player_disconnected") {
             setIsOpponentConnected(false);
@@ -283,6 +343,8 @@ export function useMultiplayerRoom({
           setRoom(null);
           setStoredRoomInfo(null);
           setConnectionState("connected");
+          clearReactionSession();
+          clearSessionStore();
           break;
         }
 
@@ -303,6 +365,11 @@ export function useMultiplayerRoom({
             payload.code === "RECONNECT_EXPIRED" ||
             payload.code === "INVALID_SESSION" ||
             payload.code === "NOT_IN_ROOM";
+
+          if (isFatalRoomError) {
+            clearReactionSession();
+            clearSessionStore();
+          }
 
           if (
             payload.code === "ROOM_NOT_FOUND" ||
@@ -334,6 +401,12 @@ export function useMultiplayerRoom({
 
         case "server.pong": {
           // Heartbeat acknowledged
+          break;
+        }
+
+        case "player_reaction": {
+          const payload = envelope.payload as PlayerReactionPayload;
+          pushIncomingReaction(payload);
           break;
         }
       }
@@ -437,6 +510,9 @@ export function useMultiplayerRoom({
       clearRoomTimeout();
       stopPingTimer();
       socketRef.current = null;
+
+      clearReactionSession();
+      clearSessionStore();
 
       if (manualDisconnectRef.current) {
         setConnectionState("disconnected");
@@ -654,6 +730,24 @@ export function useMultiplayerRoom({
     });
   }, [sendMessage]);
 
+  // Send a quick reaction to everyone in the active room.
+  const sendReaction = useCallback(
+    (reaction: ReactionId): boolean => {
+      const targetRoom = roomRef.current;
+      if (!targetRoom) return false;
+      const status: RoomStatus = targetRoom.status;
+      if (status !== "waiting" && status !== "in-progress" && status !== "completed") {
+        return false;
+      }
+      const sentId = sendMessage("send_reaction", {
+        roomCode: targetRoom.roomCode,
+        reaction,
+      });
+      return sentId !== null;
+    },
+    [sendMessage]
+  );
+
   // Leave room while keeping connection active
   const leaveRoom = useCallback(() => {
     clearRoomTimeout();
@@ -698,6 +792,7 @@ export function useMultiplayerRoom({
       }
 
       setStoredRoomInfo(null);
+      clearSessionStore();
 
       if (ws) {
         ws.onopen = null;
@@ -735,6 +830,7 @@ export function useMultiplayerRoom({
     updateRoomSettings,
     startGame,
     returnToLobby,
+    sendReaction,
     sendMessage,
     setConnectionState,
     setErrorMessage,

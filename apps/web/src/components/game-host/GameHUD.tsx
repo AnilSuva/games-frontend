@@ -8,6 +8,7 @@ import { useFullscreen } from "@/platform/fullscreen/useFullscreen";
 import { haptics } from "@/platform/haptics/haptics";
 import { TactileSurface, TapRippleLayer } from "@/components/game-ui/tactile/TactileSurface";
 import { useTapRipple } from "@/components/game-ui/tactile/useTapRipple";
+import { QuickReactionTrigger } from "@/components/game-ui/QuickReactions";
 
 interface GameHUDProps {
   lifecycle?: GameLifecycle;
@@ -168,6 +169,7 @@ export function GameHUD({
           </TactileSurface>
         )}
       </div>
+      <QuickReactionTrigger />
     </header>
   );
 }
