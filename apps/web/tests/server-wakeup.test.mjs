@@ -4,6 +4,7 @@ import {
   deriveHealthUrlFromWsUrl,
   warmUpMultiplayerServer,
   getServerWarmupStatus,
+  getServerSnapshot,
   subscribeServerWarmup,
   resetServerWarmupForTests,
 } from "../src/platform/multiplayer/serverWakeup.ts";
@@ -34,6 +35,51 @@ test("deriveHealthUrlFromWsUrl returns null for invalid input", () => {
   assert.equal(deriveHealthUrlFromWsUrl(undefined), null);
   assert.equal(deriveHealthUrlFromWsUrl(""), null);
   assert.equal(deriveHealthUrlFromWsUrl("not-a-url"), null);
+});
+
+// ─── Referential-equality regression tests ───────────────────────────────────
+
+test("getServerSnapshot returns a stable frozen reference", () => {
+  resetServerWarmupForTests();
+  const a = getServerSnapshot();
+  const b = getServerSnapshot();
+  assert.strictEqual(a, b);
+  assert.ok(Object.is(a, b));
+  // Frozen: mutations are ignored.
+  const before = a.status;
+  // eslint-disable-next-line no-extra-boolean-cast
+  assert.equal(Object.isFrozen(a), true);
+});
+
+test("getServerWarmupStatus returns the same reference when state is unchanged", () => {
+  resetServerWarmupForTests();
+  const first = getServerWarmupStatus();
+  const second = getServerWarmupStatus();
+  assert.strictEqual(first, second);
+  assert.ok(Object.is(first, second));
+});
+
+test("getServerWarmupStatus returns a new reference after a state transition", async () => {
+  const prevWindow = globalThis.window;
+  const prevFetch = globalThis.fetch;
+  globalThis.window = {};
+  globalThis.fetch = async () => new Response("ok", { status: 200 });
+  resetServerWarmupForTests();
+  try {
+    const before = getServerWarmupStatus();
+    await warmUpMultiplayerServer();
+    const after = getServerWarmupStatus();
+    assert.notStrictEqual(before, after);
+    assert.ok(!Object.is(before, after));
+    // Consecutive reads after the transition are stable again.
+    const again = getServerWarmupStatus();
+    assert.strictEqual(after, again);
+    assert.ok(Object.is(after, again));
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.fetch = prevFetch;
+    resetServerWarmupForTests();
+  }
 });
 
 // ─── fetch-backed warm-up tests ──────────────────────────────────────────────

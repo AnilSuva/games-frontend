@@ -9,6 +9,8 @@
  * - `deriveHealthUrlFromWsUrl` — pure URL conversion (ws → http/health)
  * - `getServerWarmupStatus` / `subscribeServerWarmup` / `resetServerWarmupForTests`
  *   — an external store for React (`useSyncExternalStore`)
+ * - `getServerSnapshot` — stable frozen SSR snapshot for `useSyncExternalStore`'s
+ *   getServerSnapshot argument
  * - `warmUpMultiplayerServer` — cooldown/deduplicated health ping
  * - `useServerWarmup` — React hook (no set-state-in-effect)
  */
@@ -57,6 +59,17 @@ interface WarmupStoreState {
   lastReadyAt: number | null;
 }
 
+/** Stable frozen snapshot returned by `getServerSnapshot` (SSR / initial render). */
+export const SERVER_SNAPSHOT: WarmupStoreState = Object.freeze({
+  status: "idle",
+  lastReadyAt: null,
+});
+
+/** Stable module-level getter — never allocates a new object. */
+export function getServerSnapshot(): WarmupStoreState {
+  return SERVER_SNAPSHOT;
+}
+
 let storeStatus: ServerWarmupStatusValue = "idle";
 let storeLastReadyAt: number | null = null;
 let inFlightPromise: Promise<boolean> | null = null;
@@ -65,13 +78,28 @@ let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
 let abortController: AbortController | null = null;
 const listeners = new Set<() => void>();
 
-function setStatus(next: ServerWarmupStatusValue) {
-  storeStatus = next;
+// Cached immutable snapshot reference — getSnapshot returns this same
+// reference until state changes, satisfying useSyncExternalStore's
+// referential-equality requirement.
+let currentSnapshot: WarmupStoreState | null = null;
+
+function computeSnapshot(): WarmupStoreState {
+  return Object.freeze({
+    status: storeStatus,
+    lastReadyAt: storeLastReadyAt,
+  });
+}
+
+function refreshSnapshot(): void {
+  currentSnapshot = computeSnapshot();
   listeners.forEach((listener) => listener());
 }
 
 export function getServerWarmupStatus(): WarmupStoreState {
-  return { status: storeStatus, lastReadyAt: storeLastReadyAt };
+  if (currentSnapshot === null) {
+    currentSnapshot = computeSnapshot();
+  }
+  return currentSnapshot;
 }
 
 export function subscribeServerWarmup(listener: () => void): () => void {
@@ -85,6 +113,7 @@ export function resetServerWarmupForTests(): void {
   storeStatus = "idle";
   storeLastReadyAt = null;
   inFlightPromise = null;
+  currentSnapshot = null;
   if (slowTimerHandle !== null) {
     clearTimeout(slowTimerHandle);
     slowTimerHandle = null;
@@ -141,11 +170,13 @@ export function warmUpMultiplayerServer(options: {
 
   const healthUrl = deriveHealthUrlFromWsUrl(getMultiplayerWsUrl());
   if (!healthUrl) {
-    setStatus("unreachable");
+    storeStatus = "unreachable";
+    refreshSnapshot();
     return Promise.resolve(false);
   }
 
-  setStatus("checking");
+  storeStatus = "checking";
+  refreshSnapshot();
 
   let settled = false;
 
@@ -169,7 +200,8 @@ export function warmUpMultiplayerServer(options: {
       // Slow timer: if /health hasn't responded by now, signal a cold start.
       slowTimerHandle = setTimeout(() => {
         if (!settled) {
-          setStatus("waking");
+          storeStatus = "waking";
+          refreshSnapshot();
         }
       }, slowThresholdMs);
 
@@ -189,11 +221,13 @@ export function warmUpMultiplayerServer(options: {
         settled = true;
         clearTimers();
         if (res.ok) {
-          setStatus("ready");
           storeLastReadyAt = Date.now();
+          storeStatus = "ready";
+          refreshSnapshot();
           return true;
         }
-        setStatus("unreachable");
+        storeStatus = "unreachable";
+        refreshSnapshot();
         return false;
       }
       return false;
@@ -202,7 +236,8 @@ export function warmUpMultiplayerServer(options: {
       if (!settled) {
         settled = true;
         clearTimers();
-        setStatus("unreachable");
+        storeStatus = "unreachable";
+        refreshSnapshot();
       }
       return false;
     } finally {
@@ -234,7 +269,7 @@ export function useServerWarmup(autoTrigger = true): {
   const snapshot = useSyncExternalStore(
     subscribeServerWarmup,
     getServerWarmupStatus,
-    () => ({ status: "idle" as ServerWarmupStatusValue, lastReadyAt: null })
+    getServerSnapshot
   );
 
   useEffect(() => {

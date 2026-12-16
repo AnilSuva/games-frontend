@@ -28,13 +28,26 @@ const listeners = new Set<() => void>();
 
 let currentSnapshot: SessionStoreState | null = null;
 
+/** Stable frozen snapshot returned by `getServerSnapshot` (SSR / initial render). */
+export const SERVER_SNAPSHOT: SessionStoreState = Object.freeze({
+  activeRoomCode: null,
+  myPlayerId: null,
+  sessionScore: { wins: {}, draws: 0, matchesPlayed: 0 },
+  rematchReadyPlayerIds: [],
+});
+
+/** Stable module-level getter — never allocates a new object. */
+export function getServerSnapshot(): SessionStoreState {
+  return SERVER_SNAPSHOT;
+}
+
 function computeSnapshot(): SessionStoreState {
-  return {
+  return Object.freeze({
     activeRoomCode,
     myPlayerId,
     sessionScore,
     rematchReadyPlayerIds,
-  };
+  });
 }
 
 function refreshSnapshot(): void {
@@ -113,12 +126,7 @@ export function useSessionScore(): {
   const snapshot = useSyncExternalStore(
     subscribeSessionStore,
     getSessionSnapshot,
-    () => ({
-      activeRoomCode: null,
-      myPlayerId: null,
-      sessionScore: { wins: {}, draws: 0, matchesPlayed: 0 },
-      rematchReadyPlayerIds: [],
-    })
+    getServerSnapshot
   );
 
   return {

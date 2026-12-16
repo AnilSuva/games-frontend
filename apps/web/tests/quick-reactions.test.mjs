@@ -7,6 +7,7 @@ import {
   pushIncomingReaction,
   triggerQuickReaction,
   getReactionSnapshot,
+  getServerSnapshot,
   resetReactionStoreForTests,
 } from "../src/platform/multiplayer/reactionStore.ts";
 
@@ -28,6 +29,41 @@ test("REACTION_OPTIONS maps all 6 reaction IDs to emoji + label", () => {
   assert.equal(REACTION_OPTIONS.zap.emoji, "⚡");
   assert.equal(Object.keys(REACTION_OPTIONS).length, 6);
 });
+
+// ─── Referential-equality regression tests ───────────────────────────────────
+
+test("getServerSnapshot returns a stable frozen reference", () => {
+  resetReactionStoreForTests();
+  const a = getServerSnapshot();
+  const b = getServerSnapshot();
+  assert.strictEqual(a, b);
+  assert.ok(Object.is(a, b));
+  assert.equal(Object.isFrozen(a), true);
+});
+
+test("getReactionSnapshot returns the same reference when state is unchanged", () => {
+  resetReactionStoreForTests();
+  const first = getReactionSnapshot();
+  const second = getReactionSnapshot();
+  assert.strictEqual(first, second);
+  assert.ok(Object.is(first, second));
+});
+
+test("getReactionSnapshot returns a new reference after a state transition", () => {
+  resetReactionStoreForTests();
+  const before = getReactionSnapshot();
+  registerReactionSession("ABC123", "player-1", () => {});
+  const after = getReactionSnapshot();
+  assert.notStrictEqual(before, after);
+  assert.ok(!Object.is(before, after));
+  // Consecutive reads after the transition are stable again.
+  const again = getReactionSnapshot();
+  assert.strictEqual(after, again);
+  assert.ok(Object.is(after, again));
+  resetReactionStoreForTests();
+});
+
+// ─── Existing reaction tests (unchanged) ─────────────────────────────────────
 
 test("inactive when no room is registered", () => {
   const snap = getReactionSnapshot();

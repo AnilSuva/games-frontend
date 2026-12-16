@@ -56,13 +56,26 @@ const listeners = new Set<() => void>();
 // referential-equality requirement.
 let currentSnapshot: ReactionStoreState | null = null;
 
+/** Stable frozen snapshot returned by `getServerSnapshot` (SSR / initial render). */
+export const SERVER_SNAPSHOT: ReactionStoreState = Object.freeze({
+  activeRoomCode: null,
+  myPlayerId: null,
+  bubbles: Object.freeze([]),
+  cooldownUntil: 0,
+});
+
+/** Stable module-level getter — never allocates a new object. */
+export function getServerSnapshot(): ReactionStoreState {
+  return SERVER_SNAPSHOT;
+}
+
 function computeSnapshot(): ReactionStoreState {
-  return {
+  return Object.freeze({
     activeRoomCode,
     myPlayerId,
     bubbles: Object.freeze([...bubbles]),
     cooldownUntil,
-  };
+  });
 }
 
 function refreshSnapshot(): void {
@@ -199,12 +212,7 @@ export function useQuickReactions(): {
   const snapshot = useSyncExternalStore(
     subscribeReactionStore,
     getReactionSnapshot,
-    () => ({
-      activeRoomCode: null,
-      myPlayerId: null,
-      bubbles: Object.freeze([]),
-      cooldownUntil: 0,
-    })
+    getServerSnapshot
   );
 
   const isActive = snapshot.activeRoomCode !== null;

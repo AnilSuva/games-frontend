@@ -6,6 +6,7 @@ import {
   pushSessionScore,
   setRematchReady,
   getSessionSnapshot,
+  getServerSnapshot,
   resetSessionStoreForTests,
 } from "../src/platform/multiplayer/sessionStore.ts";
 
@@ -45,6 +46,41 @@ test("sessionStore is inactive when no room registered", () => {
   assert.equal(snap.sessionScore.matchesPlayed, 0);
   assert.equal(snap.rematchReadyPlayerIds.length, 0);
 });
+
+// ─── Referential-equality regression tests ───────────────────────────────────
+
+test("getServerSnapshot returns a stable frozen reference", () => {
+  resetSessionStoreForTests();
+  const a = getServerSnapshot();
+  const b = getServerSnapshot();
+  assert.strictEqual(a, b);
+  assert.ok(Object.is(a, b));
+  assert.equal(Object.isFrozen(a), true);
+});
+
+test("getSessionSnapshot returns the same reference when state is unchanged", () => {
+  resetSessionStoreForTests();
+  const first = getSessionSnapshot();
+  const second = getSessionSnapshot();
+  assert.strictEqual(first, second);
+  assert.ok(Object.is(first, second));
+});
+
+test("getSessionSnapshot returns a new reference after a state transition", () => {
+  resetSessionStoreForTests();
+  const before = getSessionSnapshot();
+  registerSessionSession("ABC123", "p1", { wins: {}, draws: 0, matchesPlayed: 0 });
+  const after = getSessionSnapshot();
+  assert.notStrictEqual(before, after);
+  assert.ok(!Object.is(before, after));
+  // Consecutive reads after the transition are stable again.
+  const again = getSessionSnapshot();
+  assert.strictEqual(after, again);
+  assert.ok(Object.is(after, again));
+  resetSessionStoreForTests();
+});
+
+// ─── Existing session tests (unchanged) ──────────────────────────────────────
 
 test("registerSessionSession activates the session and sets myPlayerId", () => {
   registerSessionSession("ABC123", "p1", { wins: {}, draws: 0, matchesPlayed: 0 });
