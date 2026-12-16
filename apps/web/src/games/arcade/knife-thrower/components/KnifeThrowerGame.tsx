@@ -10,6 +10,7 @@ import { GAME_WIDTH, GAME_HEIGHT, WINNING_SCORE } from "../config/constants";
 import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 import { haptics } from "@/platform/haptics/haptics";
 import type { KnifeThrowerInventory, KnifeThrowerScore, PlayerRole } from "../game/types";
+import { recordBotMatchResult } from "@/platform/storage/gameStatsStore";
 
 const KNIFE_THROWER_MODES: GameModeOption[] = [
   {
@@ -55,6 +56,7 @@ export default function KnifeThrowerGame({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const phaserGameRef = useRef<Phaser.Game | null>(null);
   const sceneRef = useRef<import("../game/KnifeThrowerScene").KnifeThrowerScene | null>(null);
+  const botResultRecordedRef = useRef<boolean>(false);
 
   // Strict pre-game hidden state: Phaser is NEVER initialized until a mode is chosen
   const [inModeSelection, setInModeSelection] = useState<boolean>(true);
@@ -94,6 +96,7 @@ export default function KnifeThrowerGame({
   // Mode Selection Handlers
   const handleSelectMode = useCallback((modeId: string) => {
     soundManager.play("buttonClick");
+    botResultRecordedRef.current = false;
     setSelectedMode(modeId as KnifeThrowerMode);
     setDifficulty("medium");
     setInModeSelection(false);
@@ -102,6 +105,7 @@ export default function KnifeThrowerGame({
   const handleSelectConfiguredMode = useCallback(
     (modeId: string, configValue: string) => {
       soundManager.play("buttonClick");
+      botResultRecordedRef.current = false;
       setSelectedMode(modeId as KnifeThrowerMode);
       setDifficulty(configValue as DifficultyTier);
       setInModeSelection(false);
@@ -111,6 +115,7 @@ export default function KnifeThrowerGame({
 
   const handleBackToModeSelect = useCallback(() => {
     soundManager.play("buttonClick");
+    botResultRecordedRef.current = false;
     if (phaserGameRef.current) {
       phaserGameRef.current.destroy(true);
       phaserGameRef.current = null;
@@ -128,6 +133,7 @@ export default function KnifeThrowerGame({
   // Restart Handler
   const handleRestart = useCallback(() => {
     soundManager.play("buttonClick");
+    botResultRecordedRef.current = false;
     setIsPopupDismissed(false);
     setGameOverResult(null);
     setScores({ orange: 0, blue: 0 });
@@ -210,6 +216,13 @@ export default function KnifeThrowerGame({
           score: KnifeThrowerScore;
         }) => {
           if (!isMounted) return;
+          if (selectedMode === "bot" && !botResultRecordedRef.current) {
+            botResultRecordedRef.current = true;
+            recordBotMatchResult(
+              "knife-thrower",
+              result.winner === "orange" ? "win" : "loss"
+            );
+          }
           setGameOverResult(result);
           callbacksRef.current.onGameOver({
             winner: result.winner === "orange" ? "Orange" : "Blue",

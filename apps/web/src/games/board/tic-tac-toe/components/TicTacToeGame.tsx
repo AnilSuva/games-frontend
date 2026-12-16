@@ -13,6 +13,7 @@ import { createResultSoundGuard, getResultSound } from "@/games/common/resultSou
 import { useOnlineTicTacToe } from "@/platform/multiplayer/useOnlineTicTacToe";
 import { OnlineLobby } from "./OnlineLobby";
 import { haptics } from "@/platform/haptics/haptics";
+import { recordBotMatchResult } from "@/platform/storage/gameStatsStore";
 
 interface SessionConfig {
   mode: "1v1" | "vs-bot" | "online";
@@ -75,6 +76,7 @@ export default function TicTacToeGame({
   const botAbortControllerRef = useRef<AbortController | null>(null);
   const resultSoundGuardRef = useRef(createResultSoundGuard());
   const onlineResultSoundGuardRef = useRef(createResultSoundGuard());
+  const botResultRecordedRef = useRef<boolean>(false);
 
   // Online multiplayer hook
   const online = useOnlineTicTacToe();
@@ -83,6 +85,7 @@ export default function TicTacToeGame({
   const cancelBotRequest = useCallback(() => {
     botAbortControllerRef.current?.abort();
     resultSoundGuardRef.current.reset();
+    botResultRecordedRef.current = false;
   }, []);
 
   useEffect(() => {
@@ -259,7 +262,19 @@ export default function TicTacToeGame({
   useEffect(() => {
     if (sessionConfig.mode === "online") return;
 
+    if (state.status === "in_progress") {
+      botResultRecordedRef.current = false;
+      return;
+    }
+
     if (state.status === "won" || state.status === "draw") {
+      if (sessionConfig.mode === "vs-bot" && !botResultRecordedRef.current) {
+        botResultRecordedRef.current = true;
+        const outcome =
+          state.winner === "X" ? "win" : state.winner === "O" ? "loss" : "draw";
+        recordBotMatchResult("tic-tac-toe", outcome);
+      }
+
       const resultSound = resultSoundGuardRef.current.claim(
         getResultSound({
           mode: sessionConfig.mode,

@@ -13,6 +13,7 @@ import { lightFingersAudio } from "../audio/lightFingersAudio";
 import { createInitialState, gameReducer } from "../logic/gameLogic";
 import { BotBrain } from "../bot/botBrain";
 import { LightFingersCanvas } from "./LightFingersCanvas";
+import { recordBotMatchResult } from "@/platform/storage/gameStatsStore";
 import type {
   GameEvent,
   LightFingersAction,
@@ -73,6 +74,7 @@ export default function LightFingersGame({
   const pendingCanvasEventsRef = useRef<GameEvent[]>([]);
   const botBrainRef = useRef<BotBrain>(new BotBrain("medium"));
   const isPausedRef = useRef<boolean>(false);
+  const botResultRecordedRef = useRef<boolean>(false);
 
   const callbacksRef = useRef({
     onGameOver,
@@ -151,6 +153,16 @@ export default function LightFingersGame({
         );
 
         if (nextState.mode === "bot") {
+          if (!botResultRecordedRef.current) {
+            botResultRecordedRef.current = true;
+            const outcome =
+              nextState.winner === "orange"
+                ? "win"
+                : nextState.winner === "blue"
+                ? "loss"
+                : "draw";
+            recordBotMatchResult("light-fingers", outcome);
+          }
           if (nextState.winner === "orange") {
             haptics.win();
             lightFingersAudio.playVictory();
@@ -183,6 +195,7 @@ export default function LightFingersGame({
   // Restart match handler
   const handleRestart = useCallback(() => {
     soundManager.play("buttonClick");
+    botResultRecordedRef.current = false;
     isPausedRef.current = false;
     pendingCanvasEventsRef.current = [];
     const freshState = createInitialState(selectedMode, difficulty);
@@ -194,6 +207,7 @@ export default function LightFingersGame({
   }, [selectedMode, difficulty]);
 
   const handleReturnToModes = useCallback(() => {
+    botResultRecordedRef.current = false;
     isPausedRef.current = true;
     pendingCanvasEventsRef.current = [];
     setInModeSelection(true);
@@ -228,6 +242,7 @@ export default function LightFingersGame({
       const mode = modeId as LightFingersMode;
       const diff = (diffSetting as BotDifficulty) || "medium";
 
+      botResultRecordedRef.current = false;
       isPausedRef.current = false;
       pendingCanvasEventsRef.current = [];
       setSelectedMode(mode);

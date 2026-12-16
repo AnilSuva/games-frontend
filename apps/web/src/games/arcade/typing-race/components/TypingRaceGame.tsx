@@ -12,6 +12,7 @@ import type { GameHostProps } from "@/games/common/types";
 import { RaceTrack } from "./RaceTrack";
 import { RaceStats } from "./RaceStats";
 import { TypingPassage } from "./TypingPassage";
+import { recordTypingRaceScore } from "@/platform/storage/gameStatsStore";
 
 const EMPTY_STATS: PlayerRaceStats = {
   correctChars: 0,
@@ -37,6 +38,7 @@ export function TypingRaceGame({
   const prevCountdownRef = useRef<string | null>(null);
   const playedEndSoundRef = useRef<string | null>(null);
   const hasSentReadyPassageIdRef = useRef<string | null>(null);
+  const recordedRacePassageIdRef = useRef<string | null>(null);
 
   const {
     room,
@@ -110,6 +112,7 @@ export function TypingRaceGame({
     ) {
       hasSentReadyPassageIdRef.current = gameState.passageId;
       playedEndSoundRef.current = null;
+      recordedRacePassageIdRef.current = null;
       setLocalTypedText("");
       setIsRacing(false);
       sendReady();
@@ -176,6 +179,28 @@ export function TypingRaceGame({
       });
     }
   }, [isGameOver, isWinner, winner, onGameOver]);
+
+  // Persist personal-best WPM & accuracy once per finished race
+  useEffect(() => {
+    if (
+      isGameOver &&
+      gameState?.resultReason !== "disconnect_forfeit" &&
+      myStats.isFinished &&
+      myStats.wpm > 0 &&
+      gameState?.passageId &&
+      recordedRacePassageIdRef.current !== gameState.passageId
+    ) {
+      recordedRacePassageIdRef.current = gameState.passageId;
+      recordTypingRaceScore(myStats.wpm, myStats.accuracy);
+    }
+  }, [
+    isGameOver,
+    gameState?.resultReason,
+    gameState?.passageId,
+    myStats.isFinished,
+    myStats.wpm,
+    myStats.accuracy,
+  ]);
 
   // Handle typing change from TypingPassage component
   const handleTypedChange = useCallback(

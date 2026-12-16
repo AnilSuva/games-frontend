@@ -14,6 +14,7 @@ import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
 import { AspectRatioStage } from "@/components/game-host/AspectRatioStage";
 import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 import { haptics } from "@/platform/haptics/haptics";
+import { recordBotMatchResult } from "@/platform/storage/gameStatsStore";
 
 const BRICK_BLAST_MODES: GameModeOption[] = [
   { id: "1v1", label: "Local 1v1" },
@@ -62,6 +63,7 @@ export default function BrickBlastGame({
   const sceneRef = useRef<import("../game/BrickBlastScene").BrickBlastScene | null>(null);
   const resultSoundGuardRef = useRef(createResultSoundGuard());
   const onlineResultSoundGuardRef = useRef(createResultSoundGuard());
+  const botResultRecordedRef = useRef<boolean>(false);
 
   const [inModeSelection, setInModeSelection] = useState<boolean>(true);
   const [selectedMode, setSelectedMode] = useState<BrickBlastGameMode>("1v1");
@@ -109,6 +111,7 @@ export default function BrickBlastGame({
     (modeId: string) => {
       if (modeId === "1v1") {
         resultSoundGuardRef.current.reset();
+        botResultRecordedRef.current = false;
         setSelectedMode("1v1");
         setInModeSelection(false);
         setIsPopupDismissed(false);
@@ -118,6 +121,7 @@ export default function BrickBlastGame({
       } else if (modeId === "online") {
         resultSoundGuardRef.current.reset();
         onlineResultSoundGuardRef.current.reset();
+        botResultRecordedRef.current = false;
         setSelectedMode("online");
         setInModeSelection(false);
         setIsPopupDismissed(false);
@@ -131,6 +135,7 @@ export default function BrickBlastGame({
   const handleReturnToModes = useCallback(() => {
     resultSoundGuardRef.current.reset();
     onlineResultSoundGuardRef.current.reset();
+    botResultRecordedRef.current = false;
     if (selectedMode === "online") {
       online.leaveRoom();
     }
@@ -252,6 +257,7 @@ export default function BrickBlastGame({
     }
     const nextStarter = consumeStartingPlayer("brick-blast");
     resultSoundGuardRef.current.reset();
+    botResultRecordedRef.current = false;
     setIsPopupDismissed(false);
     setGameOverResult(null);
     sceneRef.current?.restartMatch(nextStarter, selectedMode, botDifficulty, undefined, botPaddle);
@@ -268,6 +274,7 @@ export default function BrickBlastGame({
     (modeId: string, value: string) => {
       if (modeId !== "bot") return;
       resultSoundGuardRef.current.reset();
+      botResultRecordedRef.current = false;
       setSelectedMode("vs-bot");
       setBotDifficulty(value === "easy" || value === "hard" ? value : "medium");
       setInModeSelection(false);
@@ -375,6 +382,14 @@ export default function BrickBlastGame({
                 );
                 if (resultSound === "victory") soundManager.playVictory();
                 if (resultSound === "lose") soundManager.playLose();
+
+                if (selectedMode === "vs-bot" && !botResultRecordedRef.current) {
+                  botResultRecordedRef.current = true;
+                  recordBotMatchResult(
+                    "brick-blast",
+                    result.winner === humanPlayer ? "win" : "loss"
+                  );
+                }
 
                 setGameOverResult(result);
                 callbacksRef.current.onGameOver({

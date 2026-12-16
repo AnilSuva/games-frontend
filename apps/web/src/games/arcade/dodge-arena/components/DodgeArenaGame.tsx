@@ -15,6 +15,7 @@ import { GAME_HEIGHT, GAME_WIDTH } from "../config/balance";
 import type { DodgeArenaScene } from "../game/DodgeArenaScene";
 import { dodgeAudio } from "../game/audio";
 import type { BotDifficulty, DodgePlayerColor, GameMode } from "../logic/types";
+import { recordBotMatchResult } from "@/platform/storage/gameStatsStore";
 
 const DODGE_ARENA_MODES: GameModeOption[] = [
   { id: "1v1", label: "Local 1v1" },
@@ -121,6 +122,7 @@ export default function DodgeArenaGame({
   });
 
   const onlineResultSoundGuardRef = useRef(createResultSoundGuard());
+  const botResultRecordedRef = useRef<boolean>(false);
   const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const matchClockIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const wavePulseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -224,6 +226,7 @@ export default function DodgeArenaGame({
   const handleSelectMode = useCallback(
     (modeId: string) => {
       soundManager.play("buttonClick");
+      botResultRecordedRef.current = false;
       if (modeId === "online") {
         onlineResultSoundGuardRef.current.reset();
         setSelectedMode("online");
@@ -263,6 +266,7 @@ export default function DodgeArenaGame({
 
   const handleSelectConfiguredMode = useCallback((modeId: string, configValue: string) => {
     soundManager.play("buttonClick");
+    botResultRecordedRef.current = false;
     setSelectedMode(modeId as GameMode);
     setDifficulty(configValue as BotDifficulty);
     setInModeSelection(false);
@@ -283,6 +287,7 @@ export default function DodgeArenaGame({
   const handleBackToModeSelect = useCallback(() => {
     soundManager.play("buttonClick");
     onlineResultSoundGuardRef.current.reset();
+    botResultRecordedRef.current = false;
     clearTimers();
     if (selectedMode === "online") {
       online.leaveRoom();
@@ -315,6 +320,7 @@ export default function DodgeArenaGame({
       online.requestRematch();
       return;
     }
+    botResultRecordedRef.current = false;
     setIsPopupDismissed(false);
     setGameOverResult(null);
     setLives({ orange: 3, blue: 3 });
@@ -445,6 +451,16 @@ export default function DodgeArenaGame({
               }
             },
             onGameOver: (winner: DodgePlayerColor | "draw") => {
+              if (selectedMode === "bot" && !botResultRecordedRef.current) {
+                botResultRecordedRef.current = true;
+                const outcome =
+                  winner === "draw"
+                    ? "draw"
+                    : winner === "orange"
+                    ? "win"
+                    : "loss";
+                recordBotMatchResult("dodge-arena", outcome);
+              }
               setGameOverResult(winner);
               if (selectedMode === "online" && onlineRef.current.isHost) {
                 onlineRef.current.sendGameEvent("game_over", { winner });

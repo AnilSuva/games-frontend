@@ -11,6 +11,7 @@ import { soundManager } from "@/platform/audio";
 import { haptics } from "@/platform/haptics/haptics";
 import { createResultSoundGuard } from "@/games/common/resultSound";
 import { useOnlineStarCatcher } from "@/platform/multiplayer/useOnlineStarCatcher";
+import { recordBotMatchResult } from "@/platform/storage/gameStatsStore";
 import { GAME_WIDTH, GAME_HEIGHT, WINNING_SCORE } from "../config/constants";
 import type {
   BotDifficulty,
@@ -120,6 +121,7 @@ export default function StarCatcherGame({
   });
 
   const onlineResultSoundGuardRef = useRef(createResultSoundGuard());
+  const botResultRecordedRef = useRef<boolean>(false);
 
   const callbacksRef = useRef({
     onGameOver,
@@ -233,6 +235,7 @@ export default function StarCatcherGame({
   const handleSelectMode = useCallback(
     (modeId: string) => {
       soundManager.play("buttonClick");
+      botResultRecordedRef.current = false;
       if (modeId === "online") {
         onlineResultSoundGuardRef.current.reset();
         setSelectedMode("online");
@@ -269,6 +272,7 @@ export default function StarCatcherGame({
   const handleSelectConfiguredMode = useCallback(
     (modeId: string, configValue: string) => {
       soundManager.play("buttonClick");
+      botResultRecordedRef.current = false;
       setSelectedMode(modeId as GameMode);
       setDifficulty(configValue as BotDifficulty);
       setInModeSelection(false);
@@ -289,6 +293,7 @@ export default function StarCatcherGame({
   const handleBackToModeSelect = useCallback(() => {
     soundManager.play("buttonClick");
     onlineResultSoundGuardRef.current.reset();
+    botResultRecordedRef.current = false;
     clearCountdownTimers();
     if (selectedMode === "online") {
       online.leaveRoom();
@@ -326,6 +331,7 @@ export default function StarCatcherGame({
       online.requestRematch();
       return;
     }
+    botResultRecordedRef.current = false;
     setIsPopupDismissed(false);
     setGameOverResult(null);
     setScores({ orange: 0, blue: 0 });
@@ -487,6 +493,13 @@ export default function StarCatcherGame({
           finalScores: StarCatcherScore
         ) => {
           if (!isMounted) return;
+          if (selectedMode === "bot" && !botResultRecordedRef.current) {
+            botResultRecordedRef.current = true;
+            recordBotMatchResult(
+              "star-catcher",
+              winner === "orange" ? "win" : "loss"
+            );
+          }
           setGameOverResult({ winner, score: finalScores });
 
           if (selectedMode !== "online") {

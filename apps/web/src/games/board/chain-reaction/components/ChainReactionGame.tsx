@@ -35,6 +35,7 @@ import { ChainReactionHeader } from "./ChainReactionHeader";
 import { ChainReactionHowToPlayModal } from "./ChainReactionHowToPlayModal";
 import { useBoardShockwave } from "@/components/game-ui/tactile/useBoardShockwave";
 import { haptics } from "@/platform/haptics/haptics";
+import { recordBotMatchResult } from "@/platform/storage/gameStatsStore";
 
 interface SessionConfig {
   mode: "1v1" | "vs-bot" | "online";
@@ -117,6 +118,7 @@ export default function ChainReactionGame({
   const botAbortControllerRef = useRef<AbortController | null>(null);
   const resultSoundGuardRef = useRef(createResultSoundGuard());
   const onlineResultSoundGuardRef = useRef(createResultSoundGuard());
+  const botResultRecordedRef = useRef<boolean>(false);
   const isPausedRef = useRef<boolean>(false);
 
   // Move synchronization refs for online cascade playback
@@ -181,7 +183,20 @@ export default function ChainReactionGame({
   useEffect(() => {
     if (sessionConfig.mode === "online") return;
 
+    if (localState.status === "playing") {
+      botResultRecordedRef.current = false;
+      return;
+    }
+
     if (localState.status === "finished" && localState.winner) {
+      if (sessionConfig.mode === "vs-bot" && !botResultRecordedRef.current) {
+        botResultRecordedRef.current = true;
+        recordBotMatchResult(
+          "chain-reaction",
+          localState.winner === "X" ? "win" : "loss"
+        );
+      }
+
       const soundType = resultSoundGuardRef.current.claim(
         getResultSound({
           mode: sessionConfig.mode,

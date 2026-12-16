@@ -13,6 +13,7 @@ import {
   getCatalogFilterCounts,
 } from "./catalogFilters";
 import { GameGrid } from "./GameGrid";
+import { RecentlyPlayedStrip } from "./RecentlyPlayedStrip";
 
 interface CatalogDashboardProps {
   games: GameMetadata[];
@@ -72,6 +73,9 @@ export function CatalogDashboard({ games }: CatalogDashboardProps) {
           <span>{counts.online} Online</span>
         </div>
       </div>
+
+      {/* Recently Played Horizontal Strip (hidden on first visit) */}
+      <RecentlyPlayedStrip games={games} />
 
       {/* Tactile Filter Chip Rail + Compact Search */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">

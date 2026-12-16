@@ -14,6 +14,10 @@ import { AspectRatioStage } from "@/components/game-host/AspectRatioStage";
 import { useOnlineMiniGolf } from "@/platform/multiplayer/useOnlineMiniGolf";
 import { GAME_HEIGHT, GAME_WIDTH, TOTAL_HOLES } from "../config/constants";
 import {
+  recordBotMatchResult,
+  recordMiniGolfScore,
+} from "@/platform/storage/gameStatsStore";
+import {
   type AimStep,
   DEFAULT_POWER_RATIO,
   clampPowerRatio,
@@ -75,6 +79,8 @@ export default function MiniGolfGame({
   const sceneRef = useRef<import("../game/MiniGolfScene").MiniGolfScene | null>(null);
   const resultSoundGuardRef = useRef(createResultSoundGuard());
   const onlineResultSoundGuardRef = useRef(createResultSoundGuard());
+  const localResultRecordedRef = useRef<boolean>(false);
+  const onlineResultRecordedRef = useRef<boolean>(false);
 
   const [inModeSelection, setInModeSelection] = useState<boolean>(true);
   const [selectedMode, setSelectedMode] = useState<MiniGolfGameMode>("1v1");
@@ -194,6 +200,8 @@ export default function MiniGolfGame({
 
   const handleReturnToModes = useCallback(() => {
     haptics.tap();
+    localResultRecordedRef.current = false;
+    onlineResultRecordedRef.current = false;
     if (selectedMode === "online") {
       onlineRef.current.leaveRoom();
     }
@@ -323,6 +331,26 @@ export default function MiniGolfGame({
               if (!isMounted) return;
               setLocalGameOverResult(result);
 
+              if (!localResultRecordedRef.current) {
+                localResultRecordedRef.current = true;
+                if (selectedMode === "vs-bot") {
+                  const outcome =
+                    result.winner === "draw"
+                      ? "draw"
+                      : result.winner === "orange"
+                      ? "win"
+                      : "loss";
+                  recordBotMatchResult("mini-golf-duel", outcome);
+                }
+                if (
+                  selectedMode === "vs-bot" &&
+                  result.scores.orange.length === TOTAL_HOLES &&
+                  result.totalOrange > 0
+                ) {
+                  recordMiniGolfScore(result.totalOrange);
+                }
+              }
+
               const sound = resultSoundGuardRef.current.claim(
                 getResultSound({
                   mode: selectedMode === "online" ? "1v1" : selectedMode,
@@ -381,8 +409,10 @@ export default function MiniGolfGame({
             setPowerRatio(DEFAULT_POWER_RATIO);
 
             if (selectedMode === "online") {
+              onlineResultRecordedRef.current = false;
               onlineRef.current.requestRematch();
             } else {
+              localResultRecordedRef.current = false;
               scene.restartMatch();
               setLocalScores({ orange: [], blue: [] });
               setLocalLiveStrokes({ orange: 0, blue: 0 });
@@ -455,7 +485,27 @@ export default function MiniGolfGame({
     if (selectedMode !== "online" || !online.gameState) return;
 
     const gs = online.gameState;
+    if (gs.status === "in_progress") {
+      onlineResultRecordedRef.current = false;
+      return;
+    }
+
     if (gs.status === "won" || gs.status === "draw") {
+      if (!onlineResultRecordedRef.current) {
+        onlineResultRecordedRef.current = true;
+        const myColor = online.myPlayerColor;
+        if (
+          myColor &&
+          gs.resultReason !== "disconnect_forfeit" &&
+          gs.holeScores[myColor].length === TOTAL_HOLES
+        ) {
+          const myTotal = gs.holeScores[myColor].reduce((a, b) => a + b, 0);
+          if (myTotal > 0) {
+            recordMiniGolfScore(myTotal);
+          }
+        }
+      }
+
       const orangeTotal = gs.holeScores.orange.reduce((a, b) => a + b, 0);
       const blueTotal = gs.holeScores.blue.reduce((a, b) => a + b, 0);
 
@@ -493,6 +543,8 @@ export default function MiniGolfGame({
   }, [selectedMode, online.gameState, online.myPlayerColor]);
 
   const handleModeSelect = (modeId: string, configValue?: string) => {
+    localResultRecordedRef.current = false;
+    onlineResultRecordedRef.current = false;
     setIsShotInProgress(false);
     setSubmittedOnlineShot(null);
     setIsPaused(false);
@@ -515,6 +567,8 @@ export default function MiniGolfGame({
   };
 
   const handleRematch = () => {
+    localResultRecordedRef.current = false;
+    onlineResultRecordedRef.current = false;
     setIsPopupDismissed(false);
     setLocalGameOverResult(null);
     setIsShotInProgress(false);

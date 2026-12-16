@@ -32,6 +32,7 @@ import { AspectRatioStage } from "@/components/game-host/AspectRatioStage";
 import { useBoardShockwave } from "@/components/game-ui/tactile/useBoardShockwave";
 import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 import { haptics } from "@/platform/haptics/haptics";
+import { recordBotMatchResult } from "@/platform/storage/gameStatsStore";
 
 interface AnimatingMove {
   from: number;
@@ -112,6 +113,7 @@ export default function CheckersGame({
   const botAbortControllerRef = useRef<AbortController | null>(null);
   const resultSoundGuardRef = useRef(createResultSoundGuard());
   const onlineResultSoundGuardRef = useRef(createResultSoundGuard());
+  const botResultRecordedRef = useRef<boolean>(false);
 
   // Online multiplayer integration
   const online = useOnlineCheckers();
@@ -158,6 +160,7 @@ export default function CheckersGame({
   const cancelBotRequest = useCallback(() => {
     botAbortControllerRef.current?.abort();
     resultSoundGuardRef.current.reset();
+    botResultRecordedRef.current = false;
   }, []);
 
   useEffect(() => {
@@ -529,7 +532,23 @@ export default function CheckersGame({
   useEffect(() => {
     if (isOnlineMode) return;
 
+    if (state.status === "in_progress") {
+      botResultRecordedRef.current = false;
+      return;
+    }
+
     if (state.status === "won" || state.status === "draw") {
+      if (sessionConfig.mode === "vs-bot" && !botResultRecordedRef.current) {
+        botResultRecordedRef.current = true;
+        const outcome =
+          state.winner === "orange"
+            ? "win"
+            : state.winner === "blue"
+            ? "loss"
+            : "draw";
+        recordBotMatchResult("checkers", outcome);
+      }
+
       const timer = setTimeout(() => {
         setShowResultPopup(true);
         setIsPopupDismissed(false);
@@ -548,6 +567,7 @@ export default function CheckersGame({
     }
   }, [
     isOnlineMode,
+    sessionConfig.mode,
     state.status,
     state.winner,
     state.moveCount,

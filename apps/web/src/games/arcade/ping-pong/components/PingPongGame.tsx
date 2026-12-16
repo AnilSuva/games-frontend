@@ -14,6 +14,7 @@ import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
 import { AspectRatioStage } from "@/components/game-host/AspectRatioStage";
 import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 import type { BallSyncPayload, PingPongScore } from "../game/types";
+import { recordBotMatchResult } from "@/platform/storage/gameStatsStore";
 
 const PING_PONG_MODES: GameModeOption[] = [
   { id: "1v1", label: "Local 1v1" },
@@ -62,6 +63,7 @@ export default function PingPongGame({
   const sceneRef = useRef<import("../game/PingPongScene").PingPongScene | null>(null);
   const resultSoundGuardRef = useRef(createResultSoundGuard());
   const onlineResultSoundGuardRef = useRef(createResultSoundGuard());
+  const botResultRecordedRef = useRef<boolean>(false);
 
   // Strict pre-game hidden state: Phaser is NEVER initialized until a mode is chosen
   const [inModeSelection, setInModeSelection] = useState<boolean>(true);
@@ -111,6 +113,7 @@ export default function PingPongGame({
     (modeId: string) => {
       if (modeId === "1v1") {
         resultSoundGuardRef.current.reset();
+        botResultRecordedRef.current = false;
         setSelectedMode("1v1");
         setInModeSelection(false);
         setIsPopupDismissed(false);
@@ -121,6 +124,7 @@ export default function PingPongGame({
       } else if (modeId === "online") {
         resultSoundGuardRef.current.reset();
         onlineResultSoundGuardRef.current.reset();
+        botResultRecordedRef.current = false;
         setSelectedMode("online");
         setInModeSelection(false);
         setIsPopupDismissed(false);
@@ -136,6 +140,7 @@ export default function PingPongGame({
     (modeId: string, value: string) => {
       if (modeId !== "bot") return;
       resultSoundGuardRef.current.reset();
+      botResultRecordedRef.current = false;
       setSelectedMode("vs-bot");
       setBotDifficulty(value === "easy" || value === "hard" ? value : "medium");
       setInModeSelection(false);
@@ -151,6 +156,7 @@ export default function PingPongGame({
   const handleReturnToModes = useCallback(() => {
     resultSoundGuardRef.current.reset();
     onlineResultSoundGuardRef.current.reset();
+    botResultRecordedRef.current = false;
     if (selectedMode === "online") {
       online.leaveRoom();
     }
@@ -179,6 +185,7 @@ export default function PingPongGame({
       return;
     }
     resultSoundGuardRef.current.reset();
+    botResultRecordedRef.current = false;
     setIsPopupDismissed(false);
     setGameOverResult(null);
     setScores({ host: 0, guest: 0 });
@@ -327,6 +334,14 @@ export default function PingPongGame({
             );
             if (resultSound === "victory") soundManager.playVictory();
             if (resultSound === "lose") soundManager.playLose();
+
+            if (selectedMode === "vs-bot" && !botResultRecordedRef.current) {
+              botResultRecordedRef.current = true;
+              recordBotMatchResult(
+                "ping-pong",
+                result.winner === humanPlayer ? "win" : "loss"
+              );
+            }
 
             setGameOverResult(result);
             callbacksRef.current.onGameOver({

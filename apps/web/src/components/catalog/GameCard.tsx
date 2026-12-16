@@ -10,6 +10,10 @@ import {
 } from "@/platform/fullscreen/fullscreenManager";
 import { TapRippleLayer } from "@/components/game-ui/tactile/TactileSurface";
 import { useTapRipple } from "@/components/game-ui/tactile/useTapRipple";
+import {
+  formatGameStatBadge,
+  useGameStats,
+} from "@/platform/storage/gameStatsStore";
 import { getGameModeBadges } from "./catalogFilters";
 import { GameArtwork } from "./GameArtwork";
 
@@ -58,6 +62,8 @@ export function GameCard({ game, className = "" }: GameCardProps) {
   const href = `/games/${game.id}`;
   const badges = getGameModeBadges(game);
   const { ripples, spawnRipple, removeRipple } = useTapRipple(!isAvailable);
+  const { entries } = useGameStats();
+  const statBadge = isAvailable ? formatGameStatBadge(entries[game.id]) : null;
 
   const categoryLabel =
     game.category === "board"
@@ -104,10 +110,15 @@ export function GameCard({ game, className = "" }: GameCardProps) {
         </p>
       </div>
 
-      <div className="relative z-10 mt-3.5 pt-2.5 border-t border-[#f0eee9] flex flex-wrap items-center gap-1.5">
-        {badges.slice(0, 3).map((badge) => (
+      <div className="relative z-10 mt-3.5 pt-2.5 border-t border-[#f0eee9] flex items-center gap-1.5 overflow-hidden">
+        {badges.slice(0, statBadge ? 2 : 3).map((badge) => (
           <ModeBadgePill key={badge} label={badge} />
         ))}
+        {statBadge && (
+          <span className="ml-auto inline-flex items-center rounded-full border border-orange-200/80 bg-orange-50/90 px-2 py-0.5 text-[11px] font-medium leading-tight text-[#c2410c] truncate max-w-[132px]">
+            {statBadge}
+          </span>
+        )}
       </div>
     </>
   );

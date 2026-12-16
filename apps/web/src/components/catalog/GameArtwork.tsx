@@ -8,7 +8,7 @@ import {
 
 interface GameArtworkProps {
   id: string;
-  size?: "tile" | "card";
+  size?: "tile" | "card" | "mini";
 }
 
 function getArtworkBackdropClass(id: string): string {
@@ -31,14 +31,26 @@ function getArtworkBackdropClass(id: string): string {
  */
 export function GameArtwork({ id, size = "card" }: GameArtworkProps) {
   const containerSizeClass =
-    size === "tile" ? "h-20 sm:h-24 rounded-xl p-2" : "h-24 rounded-xl p-2.5";
+    size === "mini"
+      ? "h-11 w-11 rounded-xl p-1 shrink-0"
+      : size === "tile"
+      ? "h-20 sm:h-24 rounded-xl p-2"
+      : "h-24 rounded-xl p-2.5";
   const backdropClass = getArtworkBackdropClass(id);
 
   return (
     <div
-      className={`w-full border flex items-center justify-center relative overflow-hidden ${containerSizeClass} ${backdropClass}`}
+      className={`${
+        size === "mini" ? "" : "w-full "
+      }border flex items-center justify-center relative overflow-hidden ${containerSizeClass} ${backdropClass}`}
     >
-      <GameIllustrationInner id={id} />
+      {size === "mini" ? (
+        <div className="flex items-center justify-center w-24 h-[72px] shrink-0 scale-[0.42] pointer-events-none">
+          <GameIllustrationInner id={id} />
+        </div>
+      ) : (
+        <GameIllustrationInner id={id} />
+      )}
     </div>
   );
 }

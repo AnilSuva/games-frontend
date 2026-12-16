@@ -32,12 +32,24 @@ export async function generateMetadata({ params }: GamePageProps): Promise<Metad
     };
   }
 
+  const title = `${game.title} — OmniPlay`;
+  const description = game.description;
+
   return {
-    title: `${game.title} - Play Free Online`,
-    description: game.description,
+    title: {
+      absolute: title,
+    },
+    description,
     openGraph: {
-      title: `${game.title} | OmniPlay`,
-      description: game.shortDescription,
+      title,
+      description,
+      type: "website",
+      siteName: "OmniPlay",
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
     },
   };
 }

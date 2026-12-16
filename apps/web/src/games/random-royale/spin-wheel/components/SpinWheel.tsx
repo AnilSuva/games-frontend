@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useSpinWheel } from "../hooks/useSpinWheel";
 import { WheelDisplay } from "./WheelDisplay";
 import { SpinButton } from "./SpinButton";
@@ -9,10 +9,15 @@ import { ParticipantList } from "./ParticipantList";
 import { ParticipantInput } from "./ParticipantInput";
 import { GameHUD } from "@/components/game-host/GameHUD";
 import { useGameFullscreenLifecycle } from "@/platform/fullscreen/useFullscreen";
+import { recordGameOpened } from "@/platform/storage/gameStatsStore";
 
 export function SpinWheel() {
   const pageRef = useRef<HTMLDivElement | null>(null);
   useGameFullscreenLifecycle(pageRef, "spin-wheel");
+
+  useEffect(() => {
+    recordGameOpened("spin-wheel");
+  }, []);
   const {
     participants,
     name,

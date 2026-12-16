@@ -1,8 +1,9 @@
 "use client";
 
-import React, { Suspense, useMemo } from "react";
+import React, { Suspense, useEffect, useMemo } from "react";
 import { getGameMetadata } from "@/platform/registry";
 import { CARTRIDGE_MAP } from "@/platform/registry/cartridges";
+import { recordGameOpened } from "@/platform/storage/gameStatsStore";
 import type {
   GameHostProps,
   GameLifecycle,
@@ -42,6 +43,15 @@ export function GameHost({
 }: GameHostComponentProps) {
   const metadata = useMemo(() => getGameMetadata(gameId), [gameId]);
   const Cartridge = CARTRIDGE_MAP[gameId];
+  const isPlayableCartridge = Boolean(
+    metadata && metadata.status !== "coming-soon" && Cartridge
+  );
+
+  useEffect(() => {
+    if (isPlayableCartridge) {
+      recordGameOpened(gameId);
+    }
+  }, [gameId, isPlayableCartridge]);
 
   if (!metadata) {
     return (

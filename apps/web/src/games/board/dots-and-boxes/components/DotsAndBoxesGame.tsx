@@ -16,6 +16,7 @@ import { useOnlineDotsBoxes } from "@/platform/multiplayer/useOnlineDotsBoxes";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
 import type { Edge, PlatformPlayer } from "../logic/types";
 import { canClaimEdge } from "../logic/moves";
+import { recordBotMatchResult } from "@/platform/storage/gameStatsStore";
 
 interface SessionConfig {
   mode: "1v1" | "vs-bot" | "online";
@@ -75,6 +76,7 @@ export default function DotsAndBoxesGame({
   const botAbortControllerRef = useRef<AbortController | null>(null);
   const resultSoundGuardRef = useRef(createResultSoundGuard());
   const onlineResultSoundGuardRef = useRef(createResultSoundGuard());
+  const botResultRecordedRef = useRef<boolean>(false);
 
   // Online multiplayer hook
   const online = useOnlineDotsBoxes();
@@ -82,6 +84,7 @@ export default function DotsAndBoxesGame({
   const cancelBotRequest = useCallback(() => {
     botAbortControllerRef.current?.abort();
     resultSoundGuardRef.current.reset();
+    botResultRecordedRef.current = false;
   }, []);
 
   useEffect(() => {
@@ -187,7 +190,23 @@ export default function DotsAndBoxesGame({
   useEffect(() => {
     if (sessionConfig.mode === "online") return;
 
+    if (state.status === "in_progress") {
+      botResultRecordedRef.current = false;
+      return;
+    }
+
     if (state.status === "completed") {
+      if (sessionConfig.mode === "vs-bot" && !botResultRecordedRef.current) {
+        botResultRecordedRef.current = true;
+        const outcome =
+          state.winner === "orange"
+            ? "win"
+            : state.winner === "blue"
+            ? "loss"
+            : "draw";
+        recordBotMatchResult("dots-and-boxes", outcome);
+      }
+
       const resultSound = resultSoundGuardRef.current.claim(
         getResultSound({
           mode: sessionConfig.mode,

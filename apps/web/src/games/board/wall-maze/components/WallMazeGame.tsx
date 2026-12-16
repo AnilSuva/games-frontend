@@ -28,6 +28,7 @@ import { WallMazeHeader } from "./WallMazeHeader";
 import { WallMazeHowToPlayModal } from "./WallMazeHowToPlayModal";
 import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 import { haptics } from "@/platform/haptics/haptics";
+import { recordBotMatchResult } from "@/platform/storage/gameStatsStore";
 
 interface SessionConfig {
   mode: "local-2p" | "pvp-bot" | "online-2p";
@@ -107,6 +108,7 @@ export default function WallMazeGame({
   const botAbortControllerRef = useRef<AbortController | null>(null);
   const resultSoundGuardRef = useRef(createResultSoundGuard());
   const onlineResultSoundGuardRef = useRef(createResultSoundGuard());
+  const botResultRecordedRef = useRef<boolean>(false);
   const isPausedRef = useRef<boolean>(false);
   const gameStateRef = useRef<WallMazeState>(gameState);
   const prevOnlineMoveCountRef = useRef<number>(0);
@@ -257,7 +259,21 @@ export default function WallMazeGame({
   // Local / Bot game over sound & platform callback
   useEffect(() => {
     if (sessionConfig.mode === "online-2p") return;
+
+    if (gameState.status === "playing") {
+      botResultRecordedRef.current = false;
+      return;
+    }
+
     if (gameState.status !== "finished" || !gameState.winner) return;
+
+    if (sessionConfig.mode === "pvp-bot" && !botResultRecordedRef.current) {
+      botResultRecordedRef.current = true;
+      recordBotMatchResult(
+        "wall-maze",
+        gameState.winner === "X" ? "win" : "loss"
+      );
+    }
 
     const soundType = resultSoundGuardRef.current.claim(
       getResultSound({

@@ -25,6 +25,7 @@ import { AspectRatioStage } from "@/components/game-host/AspectRatioStage";
 import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 import { useBoardShockwave } from "@/components/game-ui/tactile/useBoardShockwave";
 import { haptics } from "@/platform/haptics/haptics";
+import { recordBotMatchResult } from "@/platform/storage/gameStatsStore";
 
 interface SessionConfig {
   mode: "1v1" | "vs-bot" | "online";
@@ -102,6 +103,7 @@ export default function ConnectFourGame({
   const columnRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const resultSoundGuardRef = useRef(createResultSoundGuard());
   const onlineResultSoundGuardRef = useRef(createResultSoundGuard());
+  const botResultRecordedRef = useRef<boolean>(false);
 
   // Online multiplayer integration
   const online = useOnlineConnectFour();
@@ -497,7 +499,19 @@ export default function ConnectFourGame({
   useEffect(() => {
     if (sessionConfig.mode === "online") return;
 
+    if (state.status === "in_progress") {
+      botResultRecordedRef.current = false;
+      return;
+    }
+
     if (state.status === "won" || state.status === "draw") {
+      if (sessionConfig.mode === "vs-bot" && !botResultRecordedRef.current) {
+        botResultRecordedRef.current = true;
+        const outcome =
+          state.winner === "R" ? "win" : state.winner === "Y" ? "loss" : "draw";
+        recordBotMatchResult("connect-four", outcome);
+      }
+
       const resultSound = resultSoundGuardRef.current.claim(
         getResultSound({
           mode: sessionConfig.mode,
