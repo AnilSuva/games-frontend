@@ -7,6 +7,8 @@ import type {
 } from "@/platform/multiplayer/types";
 import type { TableSeatPosition } from "../logic/uiHelpers";
 import { UnoTurnTimer } from "./UnoTurnTimer";
+import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
+import { haptics } from "@/platform/haptics/haptics";
 
 interface UnoTableSeatProps {
   player: UnoPublicPlayerInfo;
@@ -189,18 +191,22 @@ export function UnoTableSeat({
           </span>
         )}
         {canCatch && player.vulnerableToUnoCatch && (
-          <button
+          <TactileSurface
+            as="button"
             type="button"
             disabled={pendingAction}
+            hapticCue="none"
+            rippleColor="rgba(255, 255, 255, 0.28)"
             onClick={(e) => {
               e.stopPropagation();
+              haptics.impact();
               soundManager.play("tileBreak");
               onCatchUno(player.playerId);
             }}
             className="ml-auto px-1.5 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white text-[8px] sm:text-[9px] font-black uppercase tracking-wider cursor-pointer animate-bounce"
           >
-            CATCH!
-          </button>
+            <span className="relative z-10">CATCH!</span>
+          </TactileSurface>
         )}
       </div>
 

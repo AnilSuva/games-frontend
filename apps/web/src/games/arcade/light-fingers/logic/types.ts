@@ -26,6 +26,7 @@ export interface MoneyItem {
   radius: number;
   grabbedBy: TouchGrab[];
   half?: "top" | "bottom" | null;
+  tension?: number;
   spawnTime: number;
 }
 
@@ -40,6 +41,7 @@ export interface TouchClaw {
   isGrabbing: boolean;
   targetItemId: string | null;
   active: boolean;
+  pullMomentum?: number;
 }
 
 export interface ScoreState {

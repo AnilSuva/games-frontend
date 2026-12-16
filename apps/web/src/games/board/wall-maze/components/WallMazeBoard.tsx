@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useRef } from "react";
+import React, { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { GRID_SIZE, WALL_GRID_SIZE } from "../logic/rules";
 import type {
   Player,
@@ -10,6 +10,8 @@ import type {
   WallOrientation,
   WallValidationResult,
 } from "../logic/types";
+import { useBoardShockwave } from "@/components/game-ui/tactile/useBoardShockwave";
+import { haptics } from "@/platform/haptics/haptics";
 
 export type InteractionMode = "move" | "wall";
 
@@ -17,6 +19,8 @@ interface WallMazeBoardProps {
   pawns: Record<Player, Position>;
   walls: readonly Wall[];
   currentPlayer: Player;
+  winner?: Player | null;
+  moveCount?: number;
   validPawnMoves: readonly Position[];
   interactionMode: InteractionMode;
   wallOrientation: WallOrientation;
@@ -61,10 +65,41 @@ function getWallGeometry(row: number, col: number, orientation: WallOrientation)
   };
 }
 
+interface WallSlamImpact {
+  seq: number;
+  row: number;
+  col: number;
+  orientation: WallOrientation;
+  color: string;
+}
+
+function getWallSlamTileRecoil(
+  slam: WallSlamImpact,
+  tileRow: number,
+  tileCol: number,
+): { dx: number; dy: number; delayMs: number } | null {
+  if (slam.orientation === "h") {
+    const colDist = Math.max(0, slam.col - tileCol, tileCol - (slam.col + 1));
+    const rowDist = tileRow <= slam.row ? slam.row - tileRow : tileRow - (slam.row + 1);
+    if (colDist > 1 || rowDist > 1) return null;
+    const signY = tileRow <= slam.row ? -1 : 1;
+    const mag = colDist === 0 && rowDist === 0 ? 4 : 2;
+    return { dx: 0, dy: signY * mag, delayMs: (colDist + rowDist) * 35 };
+  }
+  const rowDist = Math.max(0, slam.row - tileRow, tileRow - (slam.row + 1));
+  const colDist = tileCol <= slam.col ? slam.col - tileCol : tileCol - (slam.col + 1);
+  if (rowDist > 1 || colDist > 1) return null;
+  const signX = tileCol <= slam.col ? -1 : 1;
+  const mag = rowDist === 0 && colDist === 0 ? 4 : 2;
+  return { dx: signX * mag, dy: 0, delayMs: (rowDist + colDist) * 35 };
+}
+
 export function WallMazeBoard({
   pawns,
   walls,
   currentPlayer,
+  winner = null,
+  moveCount = 0,
   validPawnMoves,
   interactionMode,
   wallOrientation,
@@ -80,6 +115,140 @@ export function WallMazeBoard({
   onToggleOrientation,
 }: WallMazeBoardProps) {
   const boardInnerRef = useRef<HTMLDivElement | null>(null);
+  const {
+    triggerWave,
+    clearShockwave,
+    getCellEffects,
+    boardKickClass,
+    boardKickStyle,
+  } = useBoardShockwave(GRID_SIZE, GRID_SIZE);
+
+  const [wallSlam, setWallSlam] = useState<WallSlamImpact | null>(null);
+  const [hopPlayer, setHopPlayer] = useState<Player | null>(null);
+  const slamSeqRef = useRef(0);
+  const prevPawnsRef = useRef<Record<Player, Position>>(pawns);
+  const prevWallCountRef = useRef<number>(walls.length);
+  const prevMoveCountRef = useRef<number>(moveCount);
+  const prevWinnerRef = useRef<Player | null>(winner);
+  const slamTimerRef = useRef<number | null>(null);
+  const hopTimerRef = useRef<number | null>(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (slamTimerRef.current !== null) window.clearTimeout(slamTimerRef.current);
+      if (hopTimerRef.current !== null) window.clearTimeout(hopTimerRef.current);
+    };
+  }, []);
+
+  // Observe pawn moves, jumps, wall slams, and goal victory across Local, Bot, and Online modes
+  useEffect(() => {
+    const prevPawns = prevPawnsRef.current;
+    const prevWallCount = prevWallCountRef.current;
+    const prevMoves = prevMoveCountRef.current;
+    const prevWinner = prevWinnerRef.current;
+
+    prevPawnsRef.current = pawns;
+    prevWallCountRef.current = walls.length;
+    prevMoveCountRef.current = moveCount;
+    prevWinnerRef.current = winner;
+
+    if (moveCount === 0 && prevMoves > 0) {
+      const rafId = window.requestAnimationFrame(() => {
+        if (!isMountedRef.current) return;
+        clearShockwave();
+        setWallSlam(null);
+        setHopPlayer(null);
+      });
+      return () => window.cancelAnimationFrame(rafId);
+    }
+
+    const wonNow = prevWinner === null && winner !== null;
+
+    if (walls.length > prevWallCount && walls.length > 0) {
+      const latestWall = walls[walls.length - 1];
+      const wallOwner = latestWall.owner ?? (currentPlayer === "X" ? "O" : "X");
+      const color = wallOwner === "X" ? "#e0530a" : "#2563eb";
+      const slamAnchor: { row: number; col: number }[] = [];
+      if (latestWall.orientation === "h") {
+        if (latestWall.row === 0) slamAnchor.push({ row: 0, col: latestWall.col });
+        if (latestWall.row === WALL_GRID_SIZE - 1) slamAnchor.push({ row: GRID_SIZE - 1, col: latestWall.col });
+      } else {
+        if (latestWall.col === 0) slamAnchor.push({ row: latestWall.row, col: 0 });
+        if (latestWall.col === WALL_GRID_SIZE - 1) slamAnchor.push({ row: latestWall.row, col: GRID_SIZE - 1 });
+      }
+
+      window.requestAnimationFrame(() => {
+        if (!isMountedRef.current) return;
+        const seq = ++slamSeqRef.current;
+        setWallSlam({
+          seq,
+          row: latestWall.row,
+          col: latestWall.col,
+          orientation: latestWall.orientation,
+          color,
+        });
+        if (slamTimerRef.current !== null) window.clearTimeout(slamTimerRef.current);
+        slamTimerRef.current = window.setTimeout(() => {
+          slamTimerRef.current = null;
+          if (isMountedRef.current) setWallSlam((curr) => (curr?.seq === seq ? null : curr));
+        }, 420);
+
+        if (slamAnchor.length > 0) {
+          triggerWave({ origins: slamAnchor, kickScale: 1.25 });
+        }
+        haptics.impact();
+      });
+      return;
+    }
+
+    let movedPlayer: Player | null = null;
+    for (const p of ["X", "O"] as const) {
+      if (prevPawns[p].row !== pawns[p].row || prevPawns[p].col !== pawns[p].col) {
+        movedPlayer = p;
+        break;
+      }
+    }
+
+    if (movedPlayer) {
+      const from = prevPawns[movedPlayer];
+      const to = pawns[movedPlayer];
+      const stepDist = Math.abs(from.row - to.row) + Math.abs(from.col - to.col);
+      const isJump = stepDist >= 2;
+
+      window.requestAnimationFrame(() => {
+        if (!isMountedRef.current) return;
+        setWallSlam(null);
+        triggerWave({
+          origins: [{ row: to.row, col: to.col }],
+          kickScale: isJump ? 1.2 : 0.9,
+        });
+
+        if (isJump) {
+          setHopPlayer(movedPlayer);
+          if (hopTimerRef.current !== null) window.clearTimeout(hopTimerRef.current);
+          hopTimerRef.current = window.setTimeout(() => {
+            hopTimerRef.current = null;
+            if (isMountedRef.current) setHopPlayer(null);
+          }, 300);
+        }
+
+        if (wonNow) {
+          haptics.win();
+        } else if (isJump) {
+          haptics.impact();
+        } else {
+          haptics.place();
+        }
+      });
+    } else if (wonNow) {
+      window.requestAnimationFrame(() => {
+        haptics.win();
+      });
+    }
+  }, [pawns, walls, moveCount, winner, currentPlayer, triggerWave, clearShockwave]);
   const touchDragStateRef = useRef<{
     active: boolean;
     startX: number;
@@ -200,30 +369,35 @@ export function WallMazeBoard({
       <div className="w-full flex items-center justify-center gap-1.5 pb-1">
         <div
           className={`flex-1 rounded-full transition-all ${
-            isOrangeGoalMine
+            winner === "X"
+              ? "h-2.5 bg-gradient-to-r from-[#e0530a]/60 via-[#fb923c] to-[#e0530a]/60 animate-pulse"
+              : isOrangeGoalMine
               ? "h-2 bg-gradient-to-r from-[#e0530a]/30 via-[#e0530a] to-[#e0530a]/30"
               : "h-1.5 bg-gradient-to-r from-[#e0530a]/15 via-[#e0530a]/65 to-[#e0530a]/15"
           }`}
         />
         <span
           className={`text-[9px] font-bold uppercase tracking-wider ${
-            isOrangeGoalMine ? "text-[#9a3412]" : "text-[#c2410c]"
+            isOrangeGoalMine || winner === "X" ? "text-[#9a3412]" : "text-[#c2410c]"
           }`}
         >
-          {isOrangeGoalMine ? "★ Your Goal ▲" : "▲ Orange Goal"}
+          {winner === "X" ? "★ Orange Reached Goal!" : isOrangeGoalMine ? "★ Your Goal ▲" : "▲ Orange Goal"}
         </span>
         <div
           className={`flex-1 rounded-full transition-all ${
-            isOrangeGoalMine
+            winner === "X"
+              ? "h-2.5 bg-gradient-to-r from-[#e0530a]/60 via-[#fb923c] to-[#e0530a]/60 animate-pulse"
+              : isOrangeGoalMine
               ? "h-2 bg-gradient-to-r from-[#e0530a]/30 via-[#e0530a] to-[#e0530a]/30"
               : "h-1.5 bg-gradient-to-r from-[#e0530a]/15 via-[#e0530a]/65 to-[#e0530a]/15"
           }`}
         />
       </div>
 
-      {/* Outer Board Frame */}
+      {/* Outer Sculpted Board Frame */}
       <div
-        className="w-full aspect-square bg-white rounded-2xl border-2 border-[#e6e3dc] shadow-sm p-2 sm:p-2.5"
+        className={`ttt-board-frame relative w-full aspect-square bg-white/95 rounded-2xl border border-[#e6e3dc] p-2 sm:p-2.5 overflow-hidden ${boardKickClass}`}
+        style={boardKickStyle}
         onContextMenu={(e) => {
           if (interactionMode === "wall" && !disabled) {
             e.preventDefault();
@@ -236,7 +410,7 @@ export function WallMazeBoard({
           ref={boardInnerRef}
           role="grid"
           aria-label="Wall Maze 9 by 9 Board"
-          className="relative w-full h-full rounded-xl bg-[#e7e2d8] overflow-visible"
+          className="relative z-[5] w-full h-full rounded-xl bg-[#e7e2d8] overflow-visible"
         >
           {/* 1. 9x9 Tile Cells */}
           {Array.from({ length: GRID_SIZE }).map((_, r) =>
@@ -255,6 +429,32 @@ export function WallMazeBoard({
                 isValidTarget &&
                 Math.abs(activePawn.row - r) + Math.abs(activePawn.col - c) === 2;
 
+              const fx = getCellEffects(r, c);
+              const slamRecoil = wallSlam ? getWallSlamTileRecoil(wallSlam, r, c) : null;
+              const tileMotionClass = slamRecoil
+                ? wallSlam!.seq % 2 === 0
+                  ? "ttt-cell-recoil-a"
+                  : "ttt-cell-recoil-b"
+                : fx.motionClass;
+              const tileMotionStyle: CSSProperties | undefined = slamRecoil
+                ? ({
+                    left: `${c * STRIDE_PCT}%`,
+                    top: `${r * STRIDE_PCT}%`,
+                    width: `${CELL_PCT}%`,
+                    height: `${CELL_PCT}%`,
+                    "--recoil-x": `${slamRecoil.dx}px`,
+                    "--recoil-y": `${slamRecoil.dy}px`,
+                    "--recoil-scale": 0.965,
+                    "--recoil-delay": `${slamRecoil.delayMs}ms`,
+                  } as CSSProperties)
+                : {
+                    left: `${c * STRIDE_PCT}%`,
+                    top: `${r * STRIDE_PCT}%`,
+                    width: `${CELL_PCT}%`,
+                    height: `${CELL_PCT}%`,
+                    ...fx.motionStyle,
+                  };
+
               return (
                 <button
                   key={`cell-${r}-${c}`}
@@ -270,21 +470,20 @@ export function WallMazeBoard({
                   disabled={!isValidTarget}
                   tabIndex={isValidTarget ? 0 : -1}
                   onClick={() => isValidTarget && onCellClick(r, c)}
-                  style={{
-                    left: `${c * STRIDE_PCT}%`,
-                    top: `${r * STRIDE_PCT}%`,
-                    width: `${CELL_PCT}%`,
-                    height: `${CELL_PCT}%`,
-                  }}
-                  className={`absolute rounded-[5px] sm:rounded-md flex items-center justify-center transition-colors duration-150 outline-none ${
+                  style={tileMotionStyle}
+                  className={`ttt-cell-well absolute rounded-[5px] sm:rounded-md flex items-center justify-center overflow-hidden outline-none ${tileMotionClass} ${
                     isValidTarget
                       ? currentPlayer === "X"
                         ? "bg-[#fff7ed] hover:bg-[#ffedd5] border border-[#fdba74] cursor-pointer active:scale-95 focus-visible:ring-2 focus-visible:ring-[#e0530a]"
                         : "bg-[#eff6ff] hover:bg-[#dbeafe] border border-[#93c5fd] cursor-pointer active:scale-95 focus-visible:ring-2 focus-visible:ring-[#2563eb]"
                       : isOrangeGoalRow
-                      ? "bg-[#fffaf4] border border-[#f5e3d3]"
+                      ? winner === "X"
+                        ? "bg-[#ffedd5] border border-[#fdba74]"
+                        : "bg-[#fffaf4] border border-[#f5e3d3]"
                       : isBlueGoalRow
-                      ? "bg-[#f6f9ff] border border-[#dce6fb]"
+                      ? winner === "O"
+                        ? "bg-[#dbeafe] border border-[#93c5fd]"
+                        : "bg-[#f6f9ff] border border-[#dce6fb]"
                       : isLastMoved
                       ? "bg-[#f3ede2] border border-[#c9bba6]"
                       : "bg-white border border-[#e6e3dc]/80"
@@ -334,7 +533,7 @@ export function WallMazeBoard({
               ))
             )}
 
-          {/* 3. Placed Walls */}
+          {/* 3. Placed Walls with Weighted Slam Overshoot */}
           {walls.map((w, idx) => {
             const geom = getWallGeometry(w.row, w.col, w.orientation);
             const isRecent =
@@ -350,9 +549,11 @@ export function WallMazeBoard({
                 style={geom}
                 className={`absolute z-20 rounded-full bg-[#1c1917] shadow-sm pointer-events-none flex items-center justify-center ${
                   isRecent
-                    ? w.owner === "X"
-                      ? "ring-2 ring-[#e0530a]/60"
-                      : "ring-2 ring-[#2563eb]/60"
+                    ? `wall-slam-overshoot ${
+                        w.owner === "X"
+                          ? "ring-2 ring-[#e0530a]/60"
+                          : "ring-2 ring-[#2563eb]/60"
+                      }`
                     : "border border-[#0c0a09]"
                 }`}
               >
@@ -412,7 +613,11 @@ export function WallMazeBoard({
               >
                 <div
                   className={`w-[74%] h-[74%] rounded-full border-2 border-white shadow-md flex items-center justify-center transition-transform duration-150 ${
-                    isActive ? "scale-105" : "scale-95 opacity-95"
+                    hopPlayer === player
+                      ? "wall-slam-overshoot"
+                      : isActive
+                      ? "scale-105"
+                      : "scale-95 opacity-95"
                   }`}
                   style={{
                     backgroundColor: isOrange ? "#e0530a" : "#2563eb",
@@ -475,21 +680,25 @@ export function WallMazeBoard({
       <div className="w-full flex items-center justify-center gap-1.5 pt-1">
         <div
           className={`flex-1 rounded-full transition-all ${
-            isBlueGoalMine
+            winner === "O"
+              ? "h-2.5 bg-gradient-to-r from-[#2563eb]/60 via-[#60a5fa] to-[#2563eb]/60 animate-pulse"
+              : isBlueGoalMine
               ? "h-2 bg-gradient-to-r from-[#2563eb]/30 via-[#2563eb] to-[#2563eb]/30"
               : "h-1.5 bg-gradient-to-r from-[#2563eb]/15 via-[#2563eb]/65 to-[#2563eb]/15"
           }`}
         />
         <span
           className={`text-[9px] font-bold uppercase tracking-wider ${
-            isBlueGoalMine ? "text-[#1e3a8a]" : "text-[#1d4ed8]"
+            isBlueGoalMine || winner === "O" ? "text-[#1e3a8a]" : "text-[#1d4ed8]"
           }`}
         >
-          {isBlueGoalMine ? "★ Your Goal ▼" : "▼ Blue Goal"}
+          {winner === "O" ? "★ Blue Reached Goal!" : isBlueGoalMine ? "★ Your Goal ▼" : "▼ Blue Goal"}
         </span>
         <div
           className={`flex-1 rounded-full transition-all ${
-            isBlueGoalMine
+            winner === "O"
+              ? "h-2.5 bg-gradient-to-r from-[#2563eb]/60 via-[#60a5fa] to-[#2563eb]/60 animate-pulse"
+              : isBlueGoalMine
               ? "h-2 bg-gradient-to-r from-[#2563eb]/30 via-[#2563eb] to-[#2563eb]/30"
               : "h-1.5 bg-gradient-to-r from-[#2563eb]/15 via-[#2563eb]/65 to-[#2563eb]/15"
           }`}

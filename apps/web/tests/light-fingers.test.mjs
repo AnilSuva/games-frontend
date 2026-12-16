@@ -5,6 +5,10 @@ import {
   gameReducer,
   validateAction,
   tickGame,
+  screenToWorld,
+  hitTestItem,
+  checkVaultDeposit,
+  COIN_BREAKAWAY_THRESHOLD,
 } from "../src/games/arcade/light-fingers/logic/gameLogic.ts";
 import {
   WINNING_SCORE,
@@ -13,6 +17,10 @@ import {
   PLAYFIELD_MAX_X,
   PLAYFIELD_MIN_Y,
   PLAYFIELD_MAX_Y,
+  VIRTUAL_WIDTH,
+  VIRTUAL_HEIGHT,
+  BANKNOTE_WIDTH,
+  BANKNOTE_HEIGHT,
   COIN_VALUE,
   BANKNOTE_VALUE,
   TORN_PIECE_VALUE,
@@ -331,4 +339,176 @@ test("Light Fingers: Match Restart and State Reset", () => {
   assert.equal(state.score.blue, 0);
   assert.equal(state.claws.length, 0);
   assert.ok(state.items.length > 0);
+});
+
+test("Light Fingers: screenToWorld maps CSS rects consistently across sizes and DPRs", () => {
+  const mobileRect = { left: 10, top: 20, width: 300, height: 400 };
+  const centerMobile = screenToWorld(160, 220, mobileRect);
+  assert.deepEqual(centerMobile, { x: VIRTUAL_WIDTH / 2, y: VIRTUAL_HEIGHT / 2 });
+
+  const fullscreenRect = { left: 420, top: 0, width: 600, height: 800 };
+  const topLeftFs = screenToWorld(420, 0, fullscreenRect);
+  assert.deepEqual(topLeftFs, { x: 0, y: 0 });
+  const clampedRight = screenToWorld(1200, 950, fullscreenRect);
+  assert.deepEqual(clampedRight, { x: VIRTUAL_WIDTH, y: VIRTUAL_HEIGHT });
+
+  assert.equal(screenToWorld(100, 100, { left: 0, top: 0, width: 0, height: 400 }), null);
+  assert.equal(screenToWorld(NaN, 100, mobileRect), null);
+});
+
+test("Light Fingers: hitTestItem detects center and ends of rotated banknotes", () => {
+  const banknote = {
+    id: "rotated_bill",
+    kind: "banknote",
+    value: BANKNOTE_VALUE,
+    x: 300,
+    y: 400,
+    vx: 0,
+    vy: 0,
+    rotation: Math.PI / 2, // Vertical 92px span along Y
+    width: BANKNOTE_WIDTH,
+    height: BANKNOTE_HEIGHT,
+    radius: BANKNOTE_WIDTH / 2,
+    grabbedBy: [],
+    spawnTime: 0,
+  };
+
+  // Grab near center
+  assert.equal(hitTestItem(banknote, 300, 400).hit, true);
+  // Grab near top end (y = 400 - 44 = 356)
+  assert.equal(hitTestItem(banknote, 300, 352).hit, true);
+  // Grab near bottom end (y = 400 + 44 = 444)
+  assert.equal(hitTestItem(banknote, 302, 448).hit, true);
+  // Far outside rotated footprint along X
+  assert.equal(hitTestItem(banknote, 370, 400).hit, false);
+});
+
+test("Light Fingers: single-pointer pull drags edge-grabbed coin into vault and scores cleanly", () => {
+  let state = createInitialState("bot", "medium");
+  state.items = [
+    {
+      id: "drag_coin",
+      kind: "coin",
+      value: 1,
+      x: 300,
+      y: 450,
+      vx: 0,
+      vy: 0,
+      rotation: 0,
+      width: 52,
+      height: 52,
+      radius: 26,
+      grabbedBy: [],
+      spawnTime: 0,
+    },
+  ];
+
+  // Touch slightly off-center near the bottom edge of the coin
+  state = gameReducer(state, {
+    type: "POINTER_DOWN",
+    playerId: "orange",
+    touchId: 7,
+    x: 300,
+    y: 486,
+  });
+
+  // Drag finger cleanly inside the bottom Orange vault bar
+  state = gameReducer(state, {
+    type: "POINTER_MOVE",
+    playerId: "orange",
+    touchId: 7,
+    x: 300,
+    y: VAULT_BOTTOM_Y + 8,
+  });
+
+  assert.equal(checkVaultDeposit(state.items[0], state.claws), "orange");
+
+  state = tickGame(state, 0.016);
+  assert.equal(state.score.orange, 1);
+  assert.equal(state.items.some((it) => it.id === "drag_coin"), false);
+  assert.equal(state.claws[0].isGrabbing, false);
+
+  // Clean release after pointerup/cancel
+  state = gameReducer(state, { type: "POINTER_UP", playerId: "orange", touchId: 7 });
+  assert.equal(state.claws.length, 0);
+});
+
+test("Light Fingers: contested coin tug-of-war resolves via breakaway without deadlocking", () => {
+  let state = createInitialState("1v1", "medium");
+  state.items = [
+    {
+      id: "tug_coin",
+      kind: "coin",
+      value: 1,
+      x: 300,
+      y: 400,
+      vx: 0,
+      vy: 0,
+      rotation: 0,
+      width: 52,
+      height: 52,
+      radius: 26,
+      grabbedBy: [],
+      spawnTime: 0,
+    },
+  ];
+
+  state = gameReducer(state, { type: "POINTER_DOWN", playerId: "blue", touchId: 1, x: 300, y: 385 });
+  state = gameReducer(state, { type: "POINTER_DOWN", playerId: "orange", touchId: 2, x: 300, y: 415 });
+  assert.equal(state.items[0].grabbedBy.length, 2);
+
+  // Orange actively pulls harder past the breakaway threshold
+  state = gameReducer(state, { type: "POINTER_MOVE", playerId: "orange", touchId: 2, x: 300, y: 510 });
+  state = gameReducer(state, { type: "POINTER_MOVE", playerId: "orange", touchId: 2, x: 300, y: 580 });
+  state = gameReducer(state, { type: "POINTER_MOVE", playerId: "blue", touchId: 1, x: 300, y: 380 });
+
+  assert.ok(Math.abs(580 - 380) >= COIN_BREAKAWAY_THRESHOLD);
+
+  state = tickGame(state, 0.016);
+  const contestedCoin = state.items.find((it) => it.id === "tug_coin");
+  assert.ok(contestedCoin);
+  assert.equal(Number.isFinite(contestedCoin.x) && Number.isFinite(contestedCoin.y), true);
+  assert.equal(contestedCoin.grabbedBy.length, 1, "Breakaway should snap the weaker claw off");
+  assert.equal(contestedCoin.grabbedBy[0].playerId, "orange");
+});
+
+test("Light Fingers: BotBrain respects tug-of-war lead limit and releases after losing breakaway", () => {
+  const bot = new BotBrain("hard");
+  let state = createInitialState("bot", "hard");
+  state.items = [
+    {
+      id: "bot_coin",
+      kind: "coin",
+      value: 1,
+      x: 300,
+      y: 460,
+      vx: 0,
+      vy: 0,
+      rotation: 0,
+      width: 52,
+      height: 52,
+      radius: 26,
+      grabbedBy: [],
+      spawnTime: 0,
+    },
+  ];
+
+  bot.update(state, 0.05);
+  const grabActions = bot.update(state, 1.5);
+  for (const act of grabActions) {
+    state = gameReducer(state, act);
+  }
+  state = tickGame(state, 0.016);
+
+  const moveActions = bot.update(state, 0.2);
+  assert.equal(moveActions[0]?.type, "POINTER_MOVE");
+  if (moveActions[0]?.type === "POINTER_MOVE") {
+    const leadDist = Math.hypot(moveActions[0].x - state.items[0].x, moveActions[0].y - state.items[0].y);
+    assert.ok(leadDist <= 90, `Bot pull should remain tethered near item (was ${leadDist})`);
+  }
+
+  // Simulate bot losing grip on the coin during tug-of-war breakaway
+  state.items[0].grabbedBy = [];
+  const releaseActions = bot.update(state, 0.016);
+  assert.equal(releaseActions.some((a) => a.type === "POINTER_UP"), true);
 });

@@ -1,7 +1,11 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import Link from "next/link";
 import { soundManager } from "@/platform/audio";
+import { haptics } from "@/platform/haptics/haptics";
+import { TactileSurface, TapRippleLayer } from "./tactile/TactileSurface";
+import { useTapRipple } from "./tactile/useTapRipple";
 
 interface GameResultPopupProps {
   /** Result label (e.g. "Orange won", "Blue won", "Draw") */
@@ -20,6 +24,17 @@ interface GameResultPopupProps {
   onHome?: () => void;
 }
 
+const CONFETTI_PARTICLES = [
+  { tx: "-68px", ty: "-58px", rot: "-140deg", color: "#e0530a", delay: "20ms" },
+  { tx: "-44px", ty: "-72px", rot: "-95deg", color: "#2563eb", delay: "50ms" },
+  { tx: "-18px", ty: "-78px", rot: "85deg", color: "#f59e0b", delay: "10ms" },
+  { tx: "16px", ty: "-76px", rot: "-115deg", color: "#16a34a", delay: "40ms" },
+  { tx: "46px", ty: "-68px", rot: "130deg", color: "#2563eb", delay: "25ms" },
+  { tx: "70px", ty: "-52px", rot: "170deg", color: "#e0530a", delay: "60ms" },
+  { tx: "-58px", ty: "-28px", rot: "-75deg", color: "#f59e0b", delay: "75ms" },
+  { tx: "60px", ty: "-26px", rot: "90deg", color: "#16a34a", delay: "65ms" },
+] as const;
+
 /**
  * Compact floating result card shown after a game ends.
  * Reusable across any game that needs a win/draw/loss popup.
@@ -33,6 +48,11 @@ export function GameResultPopup({
   playAgainText = "Play Again",
   onHome,
 }: GameResultPopupProps) {
+  const homeRipple = useTapRipple();
+  const isVictoryCelebration =
+    Boolean(accentColor) &&
+    !/(defeat|lose|lost|bot won|opponent won|forfeit)/i.test(resultText);
+
   const handlePlayAgain = () => {
     soundManager.play("buttonClick");
     onPlayAgain();
@@ -44,6 +64,7 @@ export function GameResultPopup({
   };
 
   const handleHomeClick = () => {
+    haptics.tap();
     soundManager.play("buttonClick");
     onHome?.();
   };
@@ -52,16 +73,58 @@ export function GameResultPopup({
     <div
       role="dialog"
       aria-label="Game Result"
-      className="absolute z-50 top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[88%] max-w-[260px]"
+      className="absolute z-50 top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[88%] max-w-[272px]"
     >
-      <div className="w-full p-4 bg-white rounded-2xl border border-[#e6e3dc] shadow-lg flex flex-col gap-3 result-popup-card">
+      {/* Lightweight pure-CSS victory confetti burst behind card */}
+      {isVictoryCelebration && (
+        <div
+          className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-0"
+          aria-hidden="true"
+        >
+          {CONFETTI_PARTICLES.map((particle, idx) => (
+            <span
+              key={idx}
+              className="confetti-burst-piece absolute block h-2 w-2 rounded-xs"
+              style={
+                {
+                  backgroundColor: particle.color,
+                  animationDelay: particle.delay,
+                  "--confetti-tx": particle.tx,
+                  "--confetti-ty": particle.ty,
+                  "--confetti-rot": particle.rot,
+                } as CSSProperties
+              }
+            />
+          ))}
+        </div>
+      )}
+
+      <div className="result-popup-card relative z-10 w-full p-4 bg-white/92 backdrop-blur-md rounded-2xl border border-[#e6e3dc] shadow-xl flex flex-col gap-3 overflow-hidden">
+        {/* Top shimmer halo for victories or muted wash for draw/loss */}
+        <div
+          className={`pointer-events-none absolute inset-x-0 top-0 h-16 ${
+            isVictoryCelebration ? "opacity-90" : "opacity-45 animate-pulse"
+          }`}
+          style={{
+            background: accentColor
+              ? `radial-gradient(ellipse at top, ${accentColor}24 0%, transparent 72%)`
+              : "radial-gradient(ellipse at top, rgba(107, 102, 95, 0.14) 0%, transparent 72%)",
+          }}
+          aria-hidden="true"
+        />
+
         {/* Top Header Row */}
-        <div className="flex items-center justify-between">
+        <div className="relative z-10 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            {accentColor && (
+            {accentColor ? (
               <span
                 className="w-2.5 h-2.5 rounded-full shrink-0"
                 style={{ backgroundColor: accentColor }}
+                aria-hidden="true"
+              />
+            ) : (
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0 bg-[#9c978e]"
                 aria-hidden="true"
               />
             )}
@@ -70,14 +133,15 @@ export function GameResultPopup({
             </span>
           </div>
 
-          <button
+          <TactileSurface
+            as="button"
             type="button"
             onClick={handleClose}
             className="w-8 h-8 -mr-1.5 -mt-1.5 flex items-center justify-center rounded-lg text-[#6b665f] sm:hover:text-[#1c1917] sm:hover:bg-[#f0eee9] active:bg-[#e7e4dc] transition-colors cursor-pointer"
             aria-label="Close result"
           >
             <svg
-              className="w-4 h-4"
+              className="w-4 h-4 relative z-10"
               fill="none"
               viewBox="0 0 24 24"
               stroke="currentColor"
@@ -85,25 +149,32 @@ export function GameResultPopup({
             >
               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
             </svg>
-          </button>
+          </TactileSurface>
         </div>
 
         {/* Action Buttons */}
-        <div className="flex flex-col gap-2 pt-0.5">
-          <button
+        <div className="relative z-10 flex flex-col gap-2 pt-0.5">
+          <TactileSurface
+            as="button"
             type="button"
             onClick={handlePlayAgain}
-            className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold text-white bg-[#1c1917] sm:hover:bg-[#322f2c] active:bg-black transition-colors shadow-xs cursor-pointer flex items-center justify-center"
+            rippleColor="rgba(255, 255, 255, 0.25)"
+            className="tactile-btn w-full py-2.5 px-4 rounded-xl text-xs font-semibold text-white bg-[#1c1917] sm:hover:bg-[#322f2c] active:bg-black cursor-pointer flex items-center justify-center"
           >
-            {playAgainText}
-          </button>
+            <span className="relative z-10">{playAgainText}</span>
+          </TactileSurface>
 
           <Link
             href={homeHref}
+            onPointerDown={homeRipple.spawnRipple}
             onClick={handleHomeClick}
-            className="w-full py-2 px-4 rounded-xl text-xs font-medium text-[#6b665f] sm:hover:text-[#1c1917] sm:hover:bg-[#f0eee9] active:bg-[#e7e4dc] border border-[#e6e3dc] text-center transition-colors shadow-2xs block"
+            className="tactile-btn relative overflow-hidden w-full py-2 px-4 rounded-xl text-xs font-medium text-[#6b665f] sm:hover:text-[#1c1917] bg-white/80 sm:hover:bg-[#f0eee9] active:bg-[#e7e4dc] border border-[#e6e3dc] text-center block"
           >
-            Home
+            <TapRippleLayer
+              ripples={homeRipple.ripples}
+              onRemove={homeRipple.removeRipple}
+            />
+            <span className="relative z-10">Home</span>
           </Link>
         </div>
       </div>

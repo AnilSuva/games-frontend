@@ -9,6 +9,21 @@ import {
   type ChangeEvent,
 } from "react";
 import type { TypingRaceOnlinePlayer } from "@/platform/multiplayer/types";
+import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
+import { haptics } from "@/platform/haptics/haptics";
+
+function getMatchingPrefixLength(typed: string, passage: string): number {
+  let matchLen = 0;
+  const maxLen = Math.min(typed.length, passage.length);
+  for (let i = 0; i < maxLen; i++) {
+    if (typed[i] === passage[i]) {
+      matchLen++;
+    } else {
+      break;
+    }
+  }
+  return matchLen;
+}
 
 export interface TypingPassageProps {
   passageText: string;
@@ -89,20 +104,15 @@ export function TypingPassage({
 }: TypingPassageProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const activeLineRef = useRef<HTMLDivElement | null>(null);
+  const caretRef = useRef<HTMLSpanElement | null>(null);
   const [isFocused, setIsFocused] = useState(false);
   const [totalKeystrokes, setTotalKeystrokes] = useState(0);
+  const [typoShakeCount, setTypoShakeCount] = useState(0);
 
   // Compute matching prefix length and any error characters
   const { matchingPrefixLength, hasError, errorChars } = useMemo(() => {
-    let matchLen = 0;
-    const maxLen = Math.min(typedText.length, passageText.length);
-    for (let i = 0; i < maxLen; i++) {
-      if (typedText[i] === passageText[i]) {
-        matchLen++;
-      } else {
-        break;
-      }
-    }
+    const matchLen = getMatchingPrefixLength(typedText, passageText);
     const err = typedText.length > matchLen;
     const errStr = err ? typedText.slice(matchLen) : "";
     return {
@@ -137,6 +147,32 @@ export function TypingPassage({
     ensureCursorAtEnd();
   }, [typedText, ensureCursorAtEnd]);
 
+  // Smooth GPU-composited caret glide tracking active character
+  useEffect(() => {
+    const caretEl = caretRef.current;
+    const lineEl = activeLineRef.current;
+    if (!caretEl || !lineEl || hasError || !isFocused || isCompleted) {
+      if (caretEl) caretEl.style.opacity = "0";
+      return;
+    }
+
+    const target = lineEl.querySelector<HTMLElement>('[data-caret-target="true"]');
+    if (!target) {
+      caretEl.style.opacity = "0";
+      return;
+    }
+
+    const lineRect = lineEl.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    const offsetX = targetRect.left - lineRect.left;
+    const offsetY = targetRect.bottom - lineRect.top - 2;
+    const width = Math.max(8, targetRect.width);
+
+    caretEl.style.width = `${width}px`;
+    caretEl.style.transform = `translate3d(${offsetX}px, ${offsetY}px, 0)`;
+    caretEl.style.opacity = "1";
+  }, [matchingPrefixLength, hasError, isFocused, isCompleted, passageText]);
+
   const handleChange = useCallback(
     (e: ChangeEvent<HTMLTextAreaElement>) => {
       if (!isRacing || isPaused || isCompleted) return;
@@ -148,8 +184,26 @@ export function TypingPassage({
       // prevent further error accumulation so they only ever need 1-2 backspaces to fix.
       if (rawVal.length > typedText.length) {
         if (hasError && errorChars.length >= 2) {
+          haptics.error();
+          setTypoShakeCount((c) => c + 1);
           ensureCursorAtEnd();
           return;
+        }
+      }
+
+      const nextMatchLen = getMatchingPrefixLength(rawVal, passageText);
+      const nextHasError = rawVal.length > nextMatchLen;
+
+      if (rawVal.length > typedText.length) {
+        if (nextHasError) {
+          haptics.error();
+          setTypoShakeCount((c) => c + 1);
+        } else if (
+          rawVal.endsWith(" ") &&
+          nextMatchLen === rawVal.length &&
+          nextMatchLen > matchingPrefixLength
+        ) {
+          haptics.tap();
         }
       }
 
@@ -167,6 +221,8 @@ export function TypingPassage({
       typedText.length,
       hasError,
       errorChars.length,
+      matchingPrefixLength,
+      passageText,
       totalKeystrokes,
       onTypedChange,
       ensureCursorAtEnd,
@@ -317,13 +373,40 @@ export function TypingPassage({
         </div>
 
         {/* 2. Active Single Line Display */}
-        <div className="font-mono text-lg sm:text-xl md:text-2xl leading-relaxed tracking-wide min-h-[44px] flex items-center flex-wrap">
+        <div
+          ref={activeLineRef}
+          className="relative font-mono text-lg sm:text-xl md:text-2xl leading-relaxed tracking-wide min-h-[44px] flex items-center flex-wrap"
+        >
+          {/* Smooth GPU gliding underline caret */}
+          <span
+            ref={caretRef}
+            aria-hidden="true"
+            className="pointer-events-none absolute top-0 left-0 h-0.5 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)] transition-[transform,width,opacity] duration-100 ease-out opacity-0"
+          />
+
           {activeLine?.words.map((word, wordIndex) => {
             const isLastWordInLine = wordIndex === activeLine.words.length - 1;
             const spaceIndex = word.endIndex;
+            const containsActiveCursor =
+              matchingPrefixLength >= word.startIndex && matchingPrefixLength <= word.endIndex;
+            const isWordCompleted =
+              word.endIndex < passageText.length
+                ? matchingPrefixLength > word.endIndex
+                : matchingPrefixLength >= word.endIndex;
+            const shakeClass =
+              containsActiveCursor && hasError && typoShakeCount > 0
+                ? typoShakeCount % 2 === 1
+                  ? "typing-typo-shake-a"
+                  : "typing-typo-shake-b"
+                : "";
 
             return (
-              <span key={`w-${wordIndex}`} className="inline-block whitespace-nowrap mr-2 sm:mr-3 my-0.5">
+              <span
+                key={`w-${wordIndex}`}
+                className={`inline-block whitespace-nowrap mr-2 sm:mr-3 my-0.5 ${
+                  isWordCompleted ? "typing-word-pop" : ""
+                } ${shakeClass}`}
+              >
                 {word.text.split("").map((char, charOffset) => {
                   const globalIdx = word.startIndex + charOffset;
 
@@ -362,7 +445,8 @@ export function TypingPassage({
                     return (
                       <span
                         key={`c-${globalIdx}`}
-                        className="relative text-slate-100 font-bold bg-amber-400/25 border-b-2 border-amber-400 rounded-xs animate-pulse"
+                        data-caret-target="true"
+                        className="relative text-slate-100 font-bold bg-amber-400/20 rounded-xs"
                       >
                         {char}
                       </span>
@@ -396,7 +480,10 @@ export function TypingPassage({
                           </span>
                         </span>
                       ) : (
-                        <span className="border-b-2 border-amber-400 bg-amber-400/25 px-1 rounded-xs animate-pulse text-xs text-amber-200">
+                        <span
+                          data-caret-target="true"
+                          className="bg-amber-400/20 px-1 rounded-xs text-xs text-amber-200"
+                        >
                           ␣
                         </span>
                       )
@@ -464,14 +551,18 @@ export function TypingPassage({
               </kbd>{" "}
               to delete!
             </span>
-            <button
+            <TactileSurface
+              as="button"
               type="button"
-              onClick={handleManualBackspace}
-              className="ml-1 px-2 py-0.5 rounded-md bg-rose-600/80 hover:bg-rose-600 text-white font-mono text-xs font-semibold shadow transition-all active:scale-95"
+              onClick={() => {
+                haptics.tap();
+                handleManualBackspace();
+              }}
+              className="ml-1 px-2 py-0.5 rounded-md bg-rose-600/80 hover:bg-rose-600 text-white font-mono text-xs font-semibold shadow transition-all active:scale-95 cursor-pointer"
               title="Click to backspace error"
             >
               ⌫ Delete
-            </button>
+            </TactileSurface>
           </div>
         ) : isCompleted ? (
           <div className="flex items-center gap-1.5 text-emerald-400 font-semibold">

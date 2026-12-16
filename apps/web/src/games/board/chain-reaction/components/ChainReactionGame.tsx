@@ -7,11 +7,13 @@ import { GameResultPopup } from "@/components/game-ui/GameResultPopup";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
 import {
   cloneGrid,
+  COLS,
   countOrbs,
   createEmptyGrid,
   createInitialState,
   isValidMove,
   resolveMove,
+  ROWS,
 } from "../logic/rules";
 import type {
   Cell,
@@ -30,6 +32,9 @@ import { useOnlineChainReaction } from "@/platform/multiplayer/useOnlineChainRea
 import { ChainReactionBoard, type FlyingOrbData } from "./ChainReactionBoard";
 import { ChainReactionHeader } from "./ChainReactionHeader";
 import { ChainReactionHowToPlayModal } from "./ChainReactionHowToPlayModal";
+import { useBoardShockwave } from "@/components/game-ui/tactile/useBoardShockwave";
+import { haptics } from "@/platform/haptics/haptics";
+import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 
 interface SessionConfig {
   mode: "1v1" | "vs-bot" | "online";
@@ -93,7 +98,17 @@ export default function ChainReactionGame({
   const [isAnimatingCascade, setIsAnimatingCascade] = useState<boolean>(false);
   const [flyingOrbs, setFlyingOrbs] = useState<FlyingOrbData[]>([]);
   const [flashingCells, setFlashingCells] = useState<Set<string>>(new Set());
+  const [flashingPlayer, setFlashingPlayer] = useState<Player | null>(null);
+  const [cascadeCombo, setCascadeCombo] = useState<number>(0);
   const [isPendingOnlineMove, setIsPendingOnlineMove] = useState<boolean>(false);
+
+  const {
+    triggerWave,
+    clearShockwave,
+    getCellEffects,
+    boardKickClass,
+    boardKickStyle,
+  } = useBoardShockwave(ROWS, COLS);
 
   // Online multiplayer integration
   const online = useOnlineChainReaction();
@@ -175,7 +190,10 @@ export default function ChainReactionGame({
         })
       );
 
-      if (soundType === "victory") soundManager.playVictory();
+      if (soundType === "victory") {
+        soundManager.playVictory();
+        haptics.win();
+      }
       if (soundType === "lose") soundManager.playLose();
 
       onLifecycleChange?.("finished");
@@ -217,7 +235,10 @@ export default function ChainReactionGame({
       const soundType = online.isWinner ? "victory" : online.isLoser ? "lose" : null;
       const claimed = onlineResultSoundGuardRef.current.claim(soundType);
 
-      if (claimed === "victory") soundManager.playVictory();
+      if (claimed === "victory") {
+        soundManager.playVictory();
+        haptics.win();
+      }
       if (claimed === "lose") soundManager.playLose();
 
       onLifecycleChange?.("finished");
@@ -245,15 +266,15 @@ export default function ChainReactionGame({
     onLifecycleChange,
   ]);
 
-  // Execute sequential cascade waves for a board state
-  const playCascadeAnimation = useCallback(
+  // Execute sequential cascade waves for a board state (shared across local/bot and online)
+  const playCascadeSequence = useCallback(
     async (
       initialBoard: Cell[][],
       actingPlayer: Player,
       row: number,
       col: number,
       targetFinalBoard: Cell[][],
-      onComplete?: () => void
+      onComplete?: (finalState: ChainReactionState) => void,
     ) => {
       const currentGen = generationRef.current;
       const dummyState: ChainReactionState = {
@@ -262,22 +283,28 @@ export default function ChainReactionGame({
         startingPlayer: "X",
         status: "playing",
         winner: null,
-        movesPlayed: 2, // Enable cascade propagation checks
+        movesPlayed: 2,
         playerMoves: { X: 1, O: 1 },
         lastMove: null,
       };
 
-      const { waves } = resolveMove(dummyState, row, col);
+      const { finalState, waves } = resolveMove(dummyState, row, col);
 
       soundManager.play("dropBall");
+      haptics.place();
+      triggerWave({
+        origins: [{ row, col }],
+        kickScale: 0.85,
+      });
 
       if (waves.length === 0) {
         setDisplayGrid(cloneGrid(targetFinalBoard));
-        onComplete?.();
+        onComplete?.(finalState);
         return;
       }
 
       setIsAnimatingCascade(true);
+      setCascadeCombo(0);
 
       // Show intermediate placed orb
       const placedGrid = cloneGrid(initialBoard);
@@ -289,35 +316,48 @@ export default function ChainReactionGame({
       if (generationRef.current !== currentGen) return;
 
       for (let i = 0; i < waves.length; i++) {
-        const wave = waves[i];
+        const currentWave = waves[i];
         if (generationRef.current !== currentGen) return;
 
         const orbs: FlyingOrbData[] = [];
         const affectedCells = new Set<string>();
+        const waveOrigins: { row: number; col: number }[] = [];
 
-        wave.explosions.forEach((exp, expIdx) => {
+        currentWave.explosions.forEach((exp, expIdx) => {
+          waveOrigins.push({ row: exp.fromRow, col: exp.fromCol });
           affectedCells.add(`${exp.fromRow},${exp.fromCol}`);
           exp.targets.forEach((target, targetIdx) => {
             affectedCells.add(`${target.row},${target.col}`);
             orbs.push({
-              id: `wave-${wave.waveIndex}-exp-${expIdx}-tgt-${targetIdx}`,
+              id: `wave-${currentWave.waveIndex}-exp-${expIdx}-tgt-${targetIdx}`,
               fromRow: exp.fromRow,
               fromCol: exp.fromCol,
               toRow: target.row,
               toCol: target.col,
-              player: wave.player,
+              player: currentWave.player,
             });
           });
         });
 
         setFlyingOrbs(orbs);
         setFlashingCells(affectedCells);
+        setFlashingPlayer(currentWave.player);
+
+        if (currentWave.waveIndex >= 1) {
+          setCascadeCombo(currentWave.waveIndex + 1);
+        }
+
+        triggerWave({
+          origins: waveOrigins,
+          kickScale: Math.min(1.4, 1 + waveOrigins.length * 0.14),
+        });
         soundManager.play("tileBreak");
+        haptics.impact();
 
         await new Promise<void>((r) => setTimeout(r, 200));
         if (generationRef.current !== currentGen) return;
 
-        setDisplayGrid(wave.board);
+        setDisplayGrid(currentWave.board);
         setFlyingOrbs([]);
 
         await new Promise<void>((r) => setTimeout(r, 40));
@@ -325,12 +365,14 @@ export default function ChainReactionGame({
       }
 
       setFlashingCells(new Set());
+      setFlashingPlayer(null);
       setFlyingOrbs([]);
+      setCascadeCombo(0);
       setIsAnimatingCascade(false);
       setDisplayGrid(cloneGrid(targetFinalBoard));
-      onComplete?.();
+      onComplete?.(finalState);
     },
-    []
+    [triggerWave]
   );
 
   // Online state synchronization and sequential move playback observer
@@ -349,6 +391,9 @@ export default function ChainReactionGame({
           setIsAnimatingCascade(false);
           setFlyingOrbs([]);
           setFlashingCells(new Set());
+          setFlashingPlayer(null);
+          setCascadeCombo(0);
+          clearShockwave();
           setDisplayGrid(serverState.board);
           pendingMoveRef.current = false;
           setIsPendingOnlineMove(false);
@@ -371,7 +416,7 @@ export default function ChainReactionGame({
       const initialBoard = cloneGrid(previousBoardRef.current);
       previousBoardRef.current = cloneGrid(serverState.board);
 
-      void playCascadeAnimation(
+      void playCascadeSequence(
         initialBoard,
         lastMove.player,
         lastMove.row,
@@ -390,83 +435,35 @@ export default function ChainReactionGame({
         setIsAnimatingCascade(false);
         setFlyingOrbs([]);
         setFlashingCells(new Set());
+        setFlashingPlayer(null);
+        setCascadeCombo(0);
+        clearShockwave();
         setDisplayGrid(serverState.board);
         pendingMoveRef.current = false;
         setIsPendingOnlineMove(false);
       }, 0);
       return () => clearTimeout(timer);
     }
-  }, [sessionConfig.mode, online.gameState, playCascadeAnimation]);
+  }, [sessionConfig.mode, online.gameState, playCascadeSequence, clearShockwave]);
 
   // Execute local / vs-bot move
   const executeLocalMove = useCallback(
     async (row: number, col: number) => {
       if (!isValidMove(localState, row, col)) return;
 
-      const currentGen = generationRef.current;
-      const { finalState, waves } = resolveMove(localState, row, col);
-
-      soundManager.play("dropBall");
-
-      if (waves.length === 0) {
-        setLocalState(finalState);
-        setDisplayGrid(finalState.grid);
-        return;
-      }
-
-      setIsAnimatingCascade(true);
-
-      const initialPlacedGrid = cloneGrid(localState.grid);
-      initialPlacedGrid[row][col].count += 1;
-      initialPlacedGrid[row][col].owner = localState.currentPlayer;
-      setDisplayGrid(initialPlacedGrid);
-
-      await new Promise<void>((r) => setTimeout(r, 120));
-      if (generationRef.current !== currentGen) return;
-
-      for (let i = 0; i < waves.length; i++) {
-        const wave = waves[i];
-        if (generationRef.current !== currentGen) return;
-
-        const orbs: FlyingOrbData[] = [];
-        const affectedCells = new Set<string>();
-
-        wave.explosions.forEach((exp, expIdx) => {
-          affectedCells.add(`${exp.fromRow},${exp.fromCol}`);
-          exp.targets.forEach((target, targetIdx) => {
-            affectedCells.add(`${target.row},${target.col}`);
-            orbs.push({
-              id: `wave-${wave.waveIndex}-exp-${expIdx}-tgt-${targetIdx}`,
-              fromRow: exp.fromRow,
-              fromCol: exp.fromCol,
-              toRow: target.row,
-              toCol: target.col,
-              player: wave.player,
-            });
-          });
-        });
-
-        setFlyingOrbs(orbs);
-        setFlashingCells(affectedCells);
-        soundManager.play("tileBreak");
-
-        await new Promise<void>((r) => setTimeout(r, 200));
-        if (generationRef.current !== currentGen) return;
-
-        setDisplayGrid(wave.board);
-        setFlyingOrbs([]);
-
-        await new Promise<void>((r) => setTimeout(r, 40));
-        if (generationRef.current !== currentGen) return;
-      }
-
-      setFlashingCells(new Set());
-      setFlyingOrbs([]);
-      setIsAnimatingCascade(false);
-      setLocalState(finalState);
-      setDisplayGrid(finalState.grid);
+      const { finalState } = resolveMove(localState, row, col);
+      await playCascadeSequence(
+        localState.grid,
+        localState.currentPlayer,
+        row,
+        col,
+        finalState.grid,
+        () => {
+          setLocalState(finalState);
+        }
+      );
     },
-    [localState]
+    [localState, playCascadeSequence]
   );
 
   // Player click handler
@@ -581,11 +578,14 @@ export default function ChainReactionGame({
     setIsAnimatingCascade(false);
     setFlyingOrbs([]);
     setFlashingCells(new Set());
+    setFlashingPlayer(null);
+    setCascadeCombo(0);
+    clearShockwave();
     setShowResultPopup(false);
     setIsPopupDismissed(false);
     setIsHowToPlayOpen(false);
     onLifecycleChange?.("playing");
-  }, [sessionConfig.mode, online, onLifecycleChange]);
+  }, [sessionConfig.mode, online, clearShockwave, onLifecycleChange]);
 
   // Mode Selection Handlers
   const handleSelect1v1 = useCallback(() => {
@@ -601,12 +601,14 @@ export default function ChainReactionGame({
     setDisplayGrid(newState.grid);
     previousBoardRef.current = cloneGrid(newState.grid);
     lastRenderedMoveNumberRef.current = 0;
+    clearShockwave();
+    setCascadeCombo(0);
     setInModeSelection(false);
     setShowResultPopup(false);
     setIsPopupDismissed(false);
     setIsHowToPlayOpen(false);
     onLifecycleChange?.("playing");
-  }, [onLifecycleChange]);
+  }, [clearShockwave, onLifecycleChange]);
 
   const handleSelectBot = useCallback(
     (difficulty: string) => {
@@ -624,13 +626,15 @@ export default function ChainReactionGame({
       setDisplayGrid(newState.grid);
       previousBoardRef.current = cloneGrid(newState.grid);
       lastRenderedMoveNumberRef.current = 0;
+      clearShockwave();
+      setCascadeCombo(0);
       setInModeSelection(false);
       setShowResultPopup(false);
       setIsPopupDismissed(false);
       setIsHowToPlayOpen(false);
       onLifecycleChange?.("playing");
     },
-    [onLifecycleChange]
+    [clearShockwave, onLifecycleChange]
   );
 
   const handleSelectOnline = useCallback(() => {
@@ -649,9 +653,11 @@ export default function ChainReactionGame({
     lastRenderedMoveNumberRef.current = 0;
     pendingMoveRef.current = false;
     setIsPendingOnlineMove(false);
+    clearShockwave();
+    setCascadeCombo(0);
     onLifecycleChange?.("configuration");
     online.connect();
-  }, [online, onLifecycleChange]);
+  }, [clearShockwave, online, onLifecycleChange]);
 
   const handleReturnToModes = useCallback(() => {
     generationRef.current += 1;
@@ -671,9 +677,11 @@ export default function ChainReactionGame({
     setShowResultPopup(false);
     setIsPopupDismissed(false);
     setIsHowToPlayOpen(false);
+    clearShockwave();
+    setCascadeCombo(0);
     onLifecycleChange?.("pre-game");
     onTurnChange?.(null);
-  }, [sessionConfig.mode, online, onLifecycleChange, onTurnChange]);
+  }, [sessionConfig.mode, online, clearShockwave, onLifecycleChange, onTurnChange]);
 
   // Register Controller with Platform Shell
   useEffect(() => {
@@ -787,7 +795,7 @@ export default function ChainReactionGame({
 
   // 3. Active Game Stage
   return (
-    <div className="relative w-full h-full flex flex-col items-center justify-center p-3 select-none">
+    <div className="cr-game-root relative w-full h-full flex flex-col items-center justify-center p-2.5 sm:p-3 select-none">
       {/* Online Match Header & Disconnect Status */}
       {sessionConfig.mode === "online" ? (
         <div className="w-full max-w-[400px] mx-auto mb-2 flex flex-col gap-1.5">
@@ -848,6 +856,7 @@ export default function ChainReactionGame({
             : localState.lastMove
         }
         flashingCells={flashingCells}
+        flashingPlayer={flashingPlayer}
         flyingOrbs={flyingOrbs}
         humanPlayer={
           sessionConfig.mode === "vs-bot"
@@ -856,17 +865,49 @@ export default function ChainReactionGame({
             ? online.myMark ?? undefined
             : undefined
         }
+        cascadeCombo={cascadeCombo}
+        boardKickClass={boardKickClass}
+        boardKickStyle={boardKickStyle}
+        getCellEffects={getCellEffects}
       />
 
-      {/* Online Room Code Footer */}
-      {sessionConfig.mode === "online" && online.room && (
-        <div className="mt-2 text-center text-[11px] font-mono text-[#9c978e]">
-          Room Code:{" "}
-          <span className="font-bold text-[#1c1917] tracking-wider">
-            {online.room.roomCode}
+      {/* Footer / Room strip */}
+      <div className="cr-action-bar w-full max-w-[400px] mt-2 flex items-center justify-between px-1 min-h-[32px]">
+        <TactileSurface
+          as="button"
+          type="button"
+          onClick={() => {
+            soundManager.play("buttonClick");
+            handleReturnToModes();
+          }}
+          className="text-[11px] text-[#6b665f] sm:hover:text-[#1c1917] cursor-pointer p-1"
+        >
+          <span className="relative z-10">
+            ← {sessionConfig.mode === "online" ? "Leave Room" : "Modes"}
           </span>
-        </div>
-      )}
+        </TactileSurface>
+
+        {sessionConfig.mode === "online" && online.room ? (
+          <div className="text-[11px] font-mono text-[#9c978e]">
+            Room:{" "}
+            <strong className="font-bold text-[#1c1917] tracking-wider">
+              {online.room.roomCode}
+            </strong>
+          </div>
+        ) : (
+          <TactileSurface
+            as="button"
+            type="button"
+            onClick={() => {
+              soundManager.play("buttonClick");
+              handleRestart();
+            }}
+            className="tactile-btn px-3 py-1 text-xs font-medium text-[#6b665f] sm:hover:text-[#1c1917] bg-white border border-[#e6e3dc] rounded-lg cursor-pointer"
+          >
+            <span className="relative z-10">Reset</span>
+          </TactileSurface>
+        )}
+      </div>
 
       {/* Result Popup Overlay */}
       {isGameOver && showResultPopup && !isPopupDismissed && (

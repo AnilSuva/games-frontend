@@ -11,6 +11,7 @@ import { createResultSoundGuard, getResultSound } from "@/games/common/resultSou
 import { observePhaserResize } from "@/games/common/phaserResize";
 import { useOnlinePingPong } from "@/platform/multiplayer/useOnlinePingPong";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
+import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 import type { BallSyncPayload, PingPongScore } from "../game/types";
 
 const PING_PONG_MODES: GameModeOption[] = [
@@ -67,6 +68,7 @@ export default function PingPongGame({
   const [botDifficulty, setBotDifficulty] = useState<"easy" | "medium" | "hard">("medium");
   const [isPopupDismissed, setIsPopupDismissed] = useState<boolean>(false);
   const [scores, setScores] = useState<{ host: number; guest: number }>({ host: 0, guest: 0 });
+  const [rallyCount, setRallyCount] = useState<number>(0);
   const [gameOverResult, setGameOverResult] = useState<{
     winner: PlatformPlayer;
     score: number;
@@ -161,6 +163,7 @@ export default function PingPongGame({
     setIsPopupDismissed(false);
     setGameOverResult(null);
     setScores({ host: 0, guest: 0 });
+    setRallyCount(0);
     onLifecycleChange?.("pre-game");
     onTurnChange?.(null);
   }, [onLifecycleChange, onTurnChange, online, selectedMode]);
@@ -177,6 +180,7 @@ export default function PingPongGame({
     setIsPopupDismissed(false);
     setGameOverResult(null);
     setScores({ host: 0, guest: 0 });
+    setRallyCount(0);
     sceneRef.current?.restartMatch(selectedMode, botDifficulty);
     onLifecycleChange?.("playing");
     onScoreUpdate?.(0);
@@ -370,6 +374,10 @@ export default function PingPongGame({
                 guest: nextScores.guest ?? nextScores.blue,
               });
             },
+            onRallyChange: (nextRally: number) => {
+              if (!isMounted) return;
+              setRallyCount(nextRally);
+            },
             onLifecycleChange: (status: "playing" | "paused" | "finished") => {
               if (status === "playing" || status === "finished") {
                 callbacksRef.current.onLifecycleChange?.(status);
@@ -476,25 +484,34 @@ export default function PingPongGame({
   return (
     <div className="relative w-full h-full flex flex-col items-center justify-between select-none max-w-lg mx-auto p-2 sm:p-3">
       {/* ─── Scoreboard HUD ─────────────────────────────────────────── */}
-      <header className="w-full flex items-center justify-between bg-white/90 backdrop-blur-md border border-[#eeece6] px-3.5 py-2 rounded-2xl shadow-sm mb-2">
+      <header className="w-full flex items-center justify-between bg-white/90 backdrop-blur-md border border-[#e6e3dc] px-3.5 py-2 rounded-2xl shadow-xs mb-2">
         {/* Blue Side */}
         <div className="flex items-center gap-2">
-          <div className="w-3.5 h-3.5 rounded-full bg-[#2563eb] shadow-sm" />
+          <div className="w-3.5 h-3.5 rounded-full bg-[#2563eb] shadow-xs" />
           <div className="flex flex-col">
-            <span className="text-xs font-semibold text-[#1a1917] leading-none">
+            <span className="text-xs font-semibold text-[#1c1917] leading-none">
               Blue {selectedMode === "vs-bot" ? "(Bot)" : ""}
             </span>
-            <span className="text-xs font-bold text-[#2563eb] mt-0.5">
+            <span className="text-xs font-bold text-[#2563eb] mt-0.5 tabular-nums">
               Score: {scores.guest}
             </span>
           </div>
         </div>
 
-        {/* Center Target Info */}
+        {/* Center Target / Live Rally Escalation Pill */}
         <div className="flex flex-col items-center">
-          <span className="text-[10px] font-bold text-[#78746d] uppercase tracking-wider bg-stone-100 px-2 py-0.5 rounded-full border border-stone-200">
-            First to {WINNING_SCORE}
-          </span>
+          {rallyCount >= 4 ? (
+            <span
+              key={rallyCount}
+              className="chain-combo-pop text-[11px] font-black text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full border border-amber-300 tracking-wide shadow-2xs"
+            >
+              {rallyCount}× RALLY{rallyCount >= 8 ? "!" : ""}
+            </span>
+          ) : (
+            <span className="text-[10px] font-bold text-[#78746d] uppercase tracking-wider bg-[#f7f6f2] px-2 py-0.5 rounded-full border border-[#e6e3dc]">
+              First to {WINNING_SCORE}
+            </span>
+          )}
           {online.isMatchPaused && (
             <span className="text-[10px] font-semibold text-amber-700 mt-1 animate-pulse">
               Reconnecting ({online.disconnectGraceSecondsRemaining}s)
@@ -505,14 +522,14 @@ export default function PingPongGame({
         {/* Orange Side */}
         <div className="flex items-center gap-2 text-right">
           <div className="flex flex-col items-end">
-            <span className="text-xs font-semibold text-[#1a1917] leading-none">
+            <span className="text-xs font-semibold text-[#1c1917] leading-none">
               Orange
             </span>
-            <span className="text-xs font-bold text-[#e0530a] mt-0.5">
+            <span className="text-xs font-bold text-[#e0530a] mt-0.5 tabular-nums">
               Score: {scores.host}
             </span>
           </div>
-          <div className="w-3.5 h-3.5 rounded-full bg-[#e0530a] shadow-sm" />
+          <div className="w-3.5 h-3.5 rounded-full bg-[#e0530a] shadow-xs" />
         </div>
       </header>
 
@@ -520,20 +537,24 @@ export default function PingPongGame({
       <main className="w-full flex-1 min-h-0 flex items-center justify-center p-1">
         <div
           ref={containerRef}
-          className="w-full h-full flex items-center justify-center rounded-2xl overflow-hidden shadow-2xl border-4 border-black bg-[#f4d07b]"
+          className="ttt-board-frame w-full h-full flex items-center justify-center rounded-2xl overflow-hidden border border-[#e6e3dc] bg-[#f4d07b]"
           style={{ aspectRatio: `${GAME_WIDTH}/${GAME_HEIGHT}`, maxHeight: "82dvh" }}
         />
       </main>
 
       {/* ─── Footer Controls ────────────────────────────────────────── */}
-      <footer className="w-full flex items-center justify-between text-xs text-[#78746d] mt-2 px-2">
-        <button
+      <footer className="w-full flex items-center justify-between text-xs text-[#6b665f] mt-2 px-2">
+        <TactileSurface
+          as="button"
           type="button"
-          onClick={handleReturnToModes}
-          className="px-3 py-1.5 rounded-xl bg-white/80 hover:bg-white text-[#1a1917] font-medium border border-[#eeece6] transition-colors shadow-sm"
+          onClick={() => {
+            soundManager.play("buttonClick");
+            handleReturnToModes();
+          }}
+          className="tactile-btn px-3 py-1.5 rounded-xl bg-white/90 hover:bg-white text-[#1c1917] font-medium border border-[#e6e3dc] cursor-pointer"
         >
-          Modes
-        </button>
+          <span className="relative z-10">Modes</span>
+        </TactileSurface>
 
         <span className="text-[11px] font-medium">
           {selectedMode === "1v1"
@@ -543,13 +564,17 @@ export default function PingPongGame({
             : `Online (${online.myRole ?? "Spectating"})`}
         </span>
 
-        <button
+        <TactileSurface
+          as="button"
           type="button"
-          onClick={handleRestart}
-          className="px-3 py-1.5 rounded-xl bg-white/80 hover:bg-white text-[#1a1917] font-medium border border-[#eeece6] transition-colors shadow-sm"
+          onClick={() => {
+            soundManager.play("buttonClick");
+            handleRestart();
+          }}
+          className="tactile-btn px-3 py-1.5 rounded-xl bg-white/90 hover:bg-white text-[#1c1917] font-medium border border-[#e6e3dc] cursor-pointer"
         >
-          Reset
-        </button>
+          <span className="relative z-10">{selectedMode === "online" ? "Rematch" : "Reset"}</span>
+        </TactileSurface>
       </footer>
 
       {/* ─── Result Popup ───────────────────────────────────────────── */}

@@ -5,6 +5,7 @@ import type { GameHostProps } from "@/games/common/types";
 import { createResultSoundGuard, getResultSound } from "@/games/common/resultSound";
 import { soundManager } from "@/platform/audio";
 import { useOnlineUnoNoMercy } from "@/platform/multiplayer/useOnlineUnoNoMercy";
+import { haptics } from "@/platform/haptics/haptics";
 import { UnoGameTable } from "./UnoGameTable";
 import { UnoLobbyEntry } from "./UnoLobbyEntry";
 import { UnoNoMercyHowToPlayModal } from "./UnoNoMercyHowToPlayModal";
@@ -16,6 +17,7 @@ export function UnoNoMercyGame({
   onReady,
   onLifecycleChange,
   onGameOver,
+  onTurnChange,
 }: Partial<GameHostProps> = {}) {
   const [displayName, setDisplayName] = useState<string>(() => {
     if (typeof window === "undefined") return "Player";
@@ -30,6 +32,8 @@ export function UnoNoMercyGame({
   const online = useOnlineUnoNoMercy(displayName);
   const soundGuardRef = useRef(createResultSoundGuard());
   const reportedWinRef = useRef<string | null>(null);
+  const prevErrorRef = useRef<string | null>(null);
+  const prevKickedRef = useRef<string | null>(null);
 
   const handleDisplayNameChange = (name: string) => {
     setDisplayName(name);
@@ -54,21 +58,44 @@ export function UnoNoMercyGame({
     });
   }, [onReady, online]);
 
-  // Sync platform lifecycle
+  // Sync platform lifecycle AND live 4-color room turn glow
   useEffect(() => {
     if (
       online.gameState?.status === "won" ||
       online.gameState?.status === "finished"
     ) {
       onLifecycleChange?.("finished");
-    } else if (online.room?.status === "in-progress" && online.gameState) {
+      onTurnChange?.(null);
+    } else if (
+      online.room?.status === "in-progress" &&
+      online.gameState &&
+      online.gameState.status === "in_progress"
+    ) {
       onLifecycleChange?.("playing");
+      onTurnChange?.(online.gameState.activeColor);
     } else if (online.room) {
       onLifecycleChange?.("configuration");
+      onTurnChange?.(null);
     } else {
       onLifecycleChange?.("pre-game");
+      onTurnChange?.(null);
     }
-  }, [online.gameState, online.room, onLifecycleChange]);
+  }, [online.gameState, online.room, onLifecycleChange, onTurnChange]);
+
+  // Error / AFK-kick haptic feedback
+  useEffect(() => {
+    if (online.error && online.error !== prevErrorRef.current) {
+      haptics.error();
+    }
+    prevErrorRef.current = online.error ?? null;
+  }, [online.error]);
+
+  useEffect(() => {
+    if (online.kickedReason && online.kickedReason !== prevKickedRef.current) {
+      haptics.error();
+    }
+    prevKickedRef.current = online.kickedReason ?? null;
+  }, [online.kickedReason]);
 
   // Reset sound guard on new match
   useEffect(() => {
@@ -78,7 +105,7 @@ export function UnoNoMercyGame({
     }
   }, [online.gameState?.status]);
 
-  // Play win/loss sound and notify GameHost on match completion
+  // Play win/loss sound + victory haptics and notify GameHost on match completion
   useEffect(() => {
     const gs = online.gameState;
     const isEnded = gs?.status === "won" || gs?.status === "finished";
@@ -108,8 +135,10 @@ export function UnoNoMercyGame({
       );
       if (cue === "victory") {
         soundManager.playVictory();
+        haptics.win();
       } else if (cue === "lose") {
         soundManager.playLose();
+        haptics.error();
       }
       onGameOver?.({
         winner: gs.winnerId,

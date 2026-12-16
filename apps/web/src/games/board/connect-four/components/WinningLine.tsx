@@ -33,6 +33,7 @@ export function WinningLine({ winningLine, winner }: WinningLineProps) {
   const { x: x2, y: y2 } = cellCenterPercent(lastIdx);
 
   const strokeColor = winner === "R" ? "#e0530a" : "#2563eb";
+  const filamentColor = winner === "R" ? "#fff7ed" : "#eff6ff";
 
   return (
     <svg
@@ -47,7 +48,29 @@ export function WinningLine({ winningLine, winner }: WinningLineProps) {
         x2={x2}
         y2={y2}
         stroke={strokeColor}
-        strokeWidth="4"
+        strokeOpacity="0.3"
+        strokeWidth="7.5"
+        strokeLinecap="round"
+        className="winning-line-anim"
+      />
+      <line
+        x1={x1}
+        y1={y1}
+        x2={x2}
+        y2={y2}
+        stroke={strokeColor}
+        strokeWidth="3.8"
+        strokeLinecap="round"
+        className="winning-line-anim"
+      />
+      <line
+        x1={x1}
+        y1={y1}
+        x2={x2}
+        y2={y2}
+        stroke={filamentColor}
+        strokeOpacity="0.92"
+        strokeWidth="1.35"
         strokeLinecap="round"
         className="winning-line-anim"
       />

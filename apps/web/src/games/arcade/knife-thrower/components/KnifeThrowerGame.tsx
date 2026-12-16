@@ -6,6 +6,8 @@ import { GameModeSelector, type GameModeOption } from "@/components/game-ui/Game
 import { GameResultPopup } from "@/components/game-ui/GameResultPopup";
 import { soundManager } from "@/platform/audio";
 import { GAME_WIDTH, GAME_HEIGHT, WINNING_SCORE } from "../config/constants";
+import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
+import { haptics } from "@/platform/haptics/haptics";
 import type { KnifeThrowerInventory, KnifeThrowerScore, PlayerRole } from "../game/types";
 
 const KNIFE_THROWER_MODES: GameModeOption[] = [
@@ -297,7 +299,7 @@ export default function KnifeThrowerGame({
       {/* 2. Active Game HUD & Canvas Frame */}
       {!inModeSelection && (
         <div
-          className="relative flex flex-col items-center justify-center rounded-2xl overflow-hidden border border-[#e6e3dc] shadow-sm bg-[#faf9f6]"
+          className="ttt-board-frame relative flex flex-col items-center justify-center rounded-2xl overflow-hidden border border-[#e6e3dc] bg-[#faf9f6]"
           style={{
             width:
               "min(calc(100% - 0.5rem), calc((100dvh - 4.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * 360 / 580), 420px)",
@@ -318,10 +320,10 @@ export default function KnifeThrowerGame({
                 {Array.from({ length: maxKnives }).map((_, i) => (
                   <div
                     key={i}
-                    className={`w-2 h-4 rounded-t-sm rounded-b-[1px] border transition-all duration-150 ${
+                    className={`w-2 h-4 rounded-t-sm rounded-b-[1px] border transition-all duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
                       i < inventories.blue
-                        ? "bg-[#2563eb] border-[#1d4ed8] shadow-2xs"
-                        : "bg-[#f5f5f4] border-[#e7e5e4] opacity-30"
+                        ? "bg-[#2563eb] border-[#1d4ed8] shadow-2xs scale-100"
+                        : "bg-[#f5f5f4] border-[#e7e5e4] opacity-25 scale-75"
                     }`}
                   />
                 ))}
@@ -338,19 +340,23 @@ export default function KnifeThrowerGame({
             {/* Blue Score Pill & Mode Button */}
             <div className="flex items-center gap-1.5">
               <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/95 border border-[#e6e3dc] shadow-xs backdrop-blur-xs">
-                <span className="text-xs font-bold text-[#1c1917] font-mono leading-none">
+                <span className="text-xs font-bold text-[#1c1917] font-mono leading-none tabular-nums">
                   {scores.blue}
                 </span>
               </div>
 
-              <button
+              <TactileSurface
+                as="button"
                 type="button"
-                onClick={handleBackToModeSelect}
-                className="pointer-events-auto px-2.5 py-1.5 rounded-full bg-white/95 hover:bg-white active:bg-[#f5f5f4] border border-[#e6e3dc] text-[11px] font-semibold text-[#57534e] hover:text-[#1c1917] shadow-xs transition active:scale-95 cursor-pointer"
+                onClick={() => {
+                  haptics.tap();
+                  handleBackToModeSelect();
+                }}
+                className="tactile-btn pointer-events-auto px-2.5 py-1.5 rounded-full bg-white/95 hover:bg-white active:bg-[#f5f5f4] border border-[#e6e3dc] text-[11px] font-semibold text-[#57534e] hover:text-[#1c1917] cursor-pointer"
                 aria-label="Change Mode"
               >
-                Mode
-              </button>
+                <span className="relative z-10">Mode</span>
+              </TactileSurface>
             </div>
           </div>
 
@@ -367,10 +373,10 @@ export default function KnifeThrowerGame({
                 {Array.from({ length: maxKnives }).map((_, i) => (
                   <div
                     key={i}
-                    className={`w-2 h-4 rounded-b-sm rounded-t-[1px] border transition-all duration-150 ${
+                    className={`w-2 h-4 rounded-b-sm rounded-t-[1px] border transition-all duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
                       i < inventories.orange
-                        ? "bg-[#e0530a] border-[#c2410c] shadow-2xs"
-                        : "bg-[#f5f5f4] border-[#e7e5e4] opacity-30"
+                        ? "bg-[#e0530a] border-[#c2410c] shadow-2xs scale-100"
+                        : "bg-[#f5f5f4] border-[#e7e5e4] opacity-25 scale-75"
                     }`}
                   />
                 ))}

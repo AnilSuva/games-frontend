@@ -3,9 +3,6 @@ import {
   BALL_RADIUS,
   COLOR_AIM_DOT,
   COLOR_AIM_LINE,
-  COLOR_AIM_POWER_HIGH,
-  COLOR_AIM_POWER_LOW,
-  COLOR_AIM_POWER_MID,
   COLOR_AIM_PREVIEW_REBOUND,
   COLOR_BLUE_BALL,
   COLOR_BLUE_BALL_SPECULAR,
@@ -48,6 +45,18 @@ import {
 import { COURSES } from "./courses";
 import { simulateShot, vecNormalize } from "./physics";
 import { MiniGolfBotController } from "./botController";
+import { haptics } from "@/platform/haptics/haptics";
+import { ArcadeJuiceController } from "@/games/arcade/common/arcadeJuice";
+import {
+  type AimStep,
+  DEFAULT_POWER_RATIO,
+  clampPowerRatio,
+  computeAngleTowardPoint,
+  computeDefaultHoleAngle,
+  computeStrokeVector,
+  getPowerBandHex,
+  normalizeAngleRad,
+} from "../logic/aimControls";
 import type {
   BotDifficulty,
   MiniGolfCallbacks,
@@ -97,16 +106,38 @@ export class MiniGolfScene extends Phaser.Scene {
   private orangeBallGfx!: Phaser.GameObjects.Arc;
   private blueBallGfx!: Phaser.GameObjects.Arc;
 
-  // Aiming state
-  private isAiming = false;
-  private aimStartPos: Vector2 = { x: 0, y: 0 };
-  private currentAimVector: Vector2 = { x: 0, y: -1 };
-  private currentAimPower = 0;
+  // Two-step aiming & power state (synced with horizontal power dock)
+  private uiAimStep: AimStep = "aiming";
+  private uiAimAngle = -Math.PI / 2;
+  private uiPowerRatio = DEFAULT_POWER_RATIO;
+  private isCanvasDraggingAim = false;
+  private isPaused = false;
+  private isMatchOver = false;
+  private lastOnlineTurnKey: string | null = null;
+  private pendingAuthoritativeSync: {
+    holeIndex: number;
+    currentPlayer: MiniGolfPlayer;
+    orangePos: Vector2;
+    bluePos: Vector2;
+    orangeFinished: boolean;
+    blueFinished: boolean;
+    turnSignature?: string;
+  } | null = null;
 
-  // Animation offsets & flags
+  // Brief bot preview vector
+  private isBotAiming = false;
+  private botAimVector: Vector2 = { x: 0, y: -1 };
+  private botAimPower = 0;
+
+  // Animation offsets, timers & FX
   private animTimer = 0;
   private hitBumperId: string | null = null;
   private bumperFlashTimer = 0;
+  private juice: ArcadeJuiceController | null = null;
+  private activeShotTimer: Phaser.Time.TimerEvent | null = null;
+  private scheduledShotTimers: Phaser.Time.TimerEvent[] = [];
+  private auxiliaryTimers: Phaser.Time.TimerEvent[] = [];
+  private ballSinkTweens: Phaser.Tweens.Tween[] = [];
 
   constructor() {
     super({ key: "MiniGolfScene" });
@@ -121,23 +152,39 @@ export class MiniGolfScene extends Phaser.Scene {
     this.startingPlayer = "orange";
     this.currentPlayer = "orange";
     this.isShotInProgress = false;
+    this.isMatchOver = false;
+    this.isPaused = false;
+    this.isCanvasDraggingAim = false;
+    this.isBotAiming = false;
+    this.lastOnlineTurnKey = null;
+    this.pendingAuthoritativeSync = null;
     this.holeScores = { orange: [], blue: [] };
   }
 
   public create(): void {
-    this.courseGraphics = this.add.graphics();
-    this.movingObstacleGraphics = this.add.graphics();
-    this.dynamicGraphics = this.add.graphics();
-    this.aimGraphics = this.add.graphics();
+    this.courseGraphics = this.add.graphics().setDepth(0);
+    this.movingObstacleGraphics = this.add.graphics().setDepth(5);
+    this.dynamicGraphics = this.add.graphics().setDepth(8);
+    this.aimGraphics = this.add.graphics().setDepth(18);
+    this.juice = new ArcadeJuiceController(this, {
+      trailDepth: 16,
+      sparkDepth: 32,
+    });
 
     this.createBallObjects();
     this.initHole(this.currentHoleIndex);
 
-    // Setup input listeners for drag aiming
+    // Setup input listeners for point-to-aim direction selection
     this.input.on("pointerdown", this.handlePointerDown, this);
     this.input.on("pointermove", this.handlePointerMove, this);
     this.input.on("pointerup", this.handlePointerUp, this);
+    this.input.on("pointerupoutside", this.handlePointerUp, this);
 
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.shutdown, this);
+    this.events.once(Phaser.Scenes.Events.DESTROY, this.shutdown, this);
+
+    this.callbacks.onShotMotionChange?.(false);
+    this.resetTurnAimToHole();
     this.callbacks.onTurnChange?.(this.currentPlayer);
     this.callbacks.onHoleChange?.(this.currentHoleIndex);
     this.callbacks.onScoreUpdate?.(this.holeScores);
@@ -194,6 +241,9 @@ export class MiniGolfScene extends Phaser.Scene {
   }
 
   private initHole(holeIndex: number): void {
+    this.clearShotTimers();
+    this.clearAuxiliaryTimers();
+    this.juice?.clearTrail();
     this.currentHoleIndex = holeIndex;
     const course = COURSES[this.currentHoleIndex];
 
@@ -596,125 +646,263 @@ export class MiniGolfScene extends Phaser.Scene {
 
     // 5. Render active aim guide & trajectory preview
     this.renderAimGuide();
+
+    // 6. Advance pooled cosmetic FX
+    this.juice?.update(_time, delta);
   }
 
-  private handlePointerDown(pointer: Phaser.Input.Pointer): void {
-    if (this.isShotInProgress) return;
+  public setAimStep(step: AimStep): void {
+    this.uiAimStep = step;
+    if (step !== "aiming") {
+      this.isCanvasDraggingAim = false;
+    }
+  }
 
-    if (this.mode === "vs-bot" && this.currentPlayer === "blue") return;
-    if (this.mode === "online" && this.currentPlayer !== this.localPlayerRole) return;
+  public setAimAngle(angleRad: number): void {
+    this.uiAimAngle = normalizeAngleRad(angleRad);
+  }
 
+  public setPowerRatio(ratio: number): void {
+    this.uiPowerRatio = clampPowerRatio(ratio);
+  }
+
+  public setPausedState(paused: boolean): void {
+    this.isPaused = paused;
+    if (paused) {
+      this.isCanvasDraggingAim = false;
+    }
+  }
+
+  public setLocalPlayerRole(role: MiniGolfPlayer | null): void {
+    if (role) {
+      this.localPlayerRole = role;
+    }
+  }
+
+  public fireCurrentShot(overrideAngleRad?: number, overridePowerRatio?: number): boolean {
+    if (!this.canLocalPlayerAim()) {
+      return false;
+    }
+    const angle =
+      overrideAngleRad !== undefined ? normalizeAngleRad(overrideAngleRad) : this.uiAimAngle;
+    const ratio =
+      overridePowerRatio !== undefined ? clampPowerRatio(overridePowerRatio) : this.uiPowerRatio;
+    const { aim, power } = computeStrokeVector(angle, ratio);
+
+    this.isCanvasDraggingAim = false;
+    this.aimGraphics.clear();
+
+    if (this.mode === "online") {
+      this.callbacks.onShotIntent?.({ aim, power });
+      return true;
+    }
+
+    this.executePlayerShot(this.currentPlayer, aim, power);
+    return true;
+  }
+
+  private canLocalPlayerAim(): boolean {
+    if (!this.holeState || this.isPaused || this.isShotInProgress || this.isMatchOver) {
+      return false;
+    }
+    if (this.mode === "vs-bot" && this.currentPlayer === "blue") {
+      return false;
+    }
+    if (this.mode === "online" && this.currentPlayer !== this.localPlayerRole) {
+      return false;
+    }
+    const currentBall =
+      this.currentPlayer === "orange"
+        ? this.holeState.orange
+        : this.holeState.blue;
+    return !currentBall.finished;
+  }
+
+  private resetTurnAimToHole(): void {
+    if (!this.holeState) return;
+    const course = COURSES[this.currentHoleIndex];
     const currentBall =
       this.currentPlayer === "orange"
         ? this.holeState.orange
         : this.holeState.blue;
 
-    if (currentBall.finished) return;
+    this.uiAimStep = "aiming";
+    this.uiPowerRatio = DEFAULT_POWER_RATIO;
+    this.isCanvasDraggingAim = false;
+    this.uiAimAngle = computeDefaultHoleAngle(
+      currentBall.ballPosition.x,
+      currentBall.ballPosition.y,
+      course.hole.x,
+      course.hole.y
+    );
 
-    // Check click/touch proximity to active ball
+    this.callbacks.onTurnReady?.({
+      player: this.currentPlayer,
+      holeIndex: this.currentHoleIndex,
+      ballPosition: { ...currentBall.ballPosition },
+      holePosition: { x: course.hole.x, y: course.hole.y },
+      strokes: currentBall.strokes,
+    });
+  }
+
+  private handlePointerDown(pointer: Phaser.Input.Pointer): void {
+    if (!this.canLocalPlayerAim() || this.uiAimStep !== "aiming") return;
+    const rawEvent = pointer.event as PointerEvent | MouseEvent | undefined;
+    if (
+      rawEvent &&
+      "pointerType" in rawEvent &&
+      rawEvent.pointerType === "mouse" &&
+      rawEvent.button !== 0
+    ) {
+      return;
+    }
+    if (pointer.x < 0 || pointer.x > GAME_WIDTH || pointer.y < 0 || pointer.y > GAME_HEIGHT) {
+      return;
+    }
+
+    this.isCanvasDraggingAim = true;
+    this.updateAimFromPointer(pointer, true);
+  }
+
+  private handlePointerMove(pointer: Phaser.Input.Pointer): void {
+    if (!this.isCanvasDraggingAim || !pointer.isDown) return;
+    if (!this.canLocalPlayerAim() || this.uiAimStep !== "aiming") {
+      this.isCanvasDraggingAim = false;
+      return;
+    }
+    this.updateAimFromPointer(pointer, false);
+  }
+
+  private handlePointerUp(): void {
+    this.isCanvasDraggingAim = false;
+  }
+
+  private updateAimFromPointer(pointer: Phaser.Input.Pointer, emitHaptic: boolean): void {
+    const currentBall =
+      this.currentPlayer === "orange"
+        ? this.holeState.orange
+        : this.holeState.blue;
     const dist = Math.hypot(
       pointer.x - currentBall.ballPosition.x,
       pointer.y - currentBall.ballPosition.y
     );
-    if (dist < 60) {
-      this.isAiming = true;
-      this.aimStartPos = { ...currentBall.ballPosition };
-      this.currentAimVector = { x: 0, y: -1 };
-      this.currentAimPower = 0;
-    }
-  }
-
-  private handlePointerMove(pointer: Phaser.Input.Pointer): void {
-    if (!this.isAiming) return;
-
-    // Slingshot control: dragging backward aims and powers forward!
-    const dragDx = this.aimStartPos.x - pointer.x;
-    const dragDy = this.aimStartPos.y - pointer.y;
-    const dragLen = Math.hypot(dragDx, dragDy);
-
-    if (dragLen > 4) {
-      this.currentAimVector = { x: dragDx / dragLen, y: dragDy / dragLen };
-      // 100px drag equals 100% full power
-      this.currentAimPower = Math.min(1.0, dragLen / 100);
-    } else {
-      this.currentAimPower = 0;
-    }
-  }
-
-  private handlePointerUp(): void {
-    if (!this.isAiming) return;
-    this.isAiming = false;
-    this.aimGraphics.clear();
-
-    if (this.currentAimPower < 0.05) {
-      // Small tap: cancel without shooting
+    if (dist < 4) {
       return;
     }
 
-    if (this.mode === "online") {
-      // In online mode, send intent to server!
-      this.callbacks.onShotIntent?.({
-        aim: { ...this.currentAimVector },
-        power: this.currentAimPower,
-      });
-      return;
+    const nextAngle = computeAngleTowardPoint(
+      currentBall.ballPosition.x,
+      currentBall.ballPosition.y,
+      pointer.x,
+      pointer.y,
+      this.uiAimAngle
+    );
+    if (emitHaptic) {
+      haptics.tap();
     }
-
-    // Local / Bot mode
-    this.executePlayerShot(this.currentPlayer, this.currentAimVector, this.currentAimPower);
+    if (Math.abs(nextAngle - this.uiAimAngle) > 1e-4) {
+      this.uiAimAngle = nextAngle;
+      this.callbacks.onAimAngleChange?.(nextAngle);
+    }
   }
 
   private renderAimGuide(): void {
     this.aimGraphics.clear();
-    if (!this.isAiming || this.currentAimPower < 0.04) return;
 
-    const currentBall =
-      this.currentPlayer === "orange"
-        ? this.holeState.orange
-        : this.holeState.blue;
+    let previewBallPos: Vector2 | null = null;
+    let aimVec: Vector2 = { x: 0, y: -1 };
+    let previewPower = 0.55;
+    let isPowerStep = false;
+    let maxGuidePoints = 14;
 
-    const bx = currentBall.ballPosition.x;
-    const by = currentBall.ballPosition.y;
+    if (this.isBotAiming && this.botAimPower >= 0.04) {
+      previewBallPos = this.holeState.blue.ballPosition;
+      aimVec = this.botAimVector;
+      previewPower = this.botAimPower;
+    } else if (this.canLocalPlayerAim()) {
+      const currentBall =
+        this.currentPlayer === "orange"
+          ? this.holeState.orange
+          : this.holeState.blue;
+      previewBallPos = currentBall.ballPosition;
+      aimVec = { x: Math.cos(this.uiAimAngle), y: Math.sin(this.uiAimAngle) };
+      isPowerStep = this.uiAimStep === "power";
+      previewPower = isPowerStep ? clampPowerRatio(this.uiPowerRatio) : 0.55;
+      maxGuidePoints = isPowerStep ? Math.max(4, Math.round(6 + previewPower * 18)) : 14;
+    }
+
+    if (!previewBallPos) return;
+
+    const bx = previewBallPos.x;
+    const by = previewBallPos.y;
     const course = COURSES[this.currentHoleIndex];
 
-    // 1. Run a lightweight deterministic physics preview (first 45 steps)
     const previewSim = simulateShot(
       course,
       { x: bx, y: by },
-      this.currentAimVector,
-      this.currentAimPower,
+      aimVec,
+      previewPower,
       Date.now()
     );
 
-    const traj = previewSim.trajectory.slice(0, 14);
+    const traj = previewSim.trajectory.slice(0, maxGuidePoints);
+    const activePowerColor = isPowerStep ? getPowerBandHex(previewPower) : COLOR_AIM_DOT;
+    const stemColor = isPowerStep ? activePowerColor : COLOR_AIM_LINE;
+    const norm = vecNormalize(aimVec);
+    const perpX = -norm.y;
+    const perpY = norm.x;
 
-    // 2. Render Trajectory Path with Dotted Guide & First Rebound
+    // 1. Render crisp dotted trajectory ray & first wall bounce
     let hasBounced = false;
     for (let i = 1; i < traj.length; i++) {
       const pt = traj[i];
       const prev = traj[i - 1];
 
-      // Detect reflection in preview
       const dot = (pt.vx ?? 0) * (prev.vx ?? 0) + (pt.vy ?? 0) * (prev.vy ?? 0);
       if (dot < 0) hasBounced = true;
 
-      const dotColor = hasBounced ? COLOR_AIM_PREVIEW_REBOUND : COLOR_AIM_DOT;
-      const alpha = 0.85 - (i / traj.length) * 0.5;
-      const radius = 2.2 - (i / traj.length) * 0.8;
+      const dotColor = hasBounced ? COLOR_AIM_PREVIEW_REBOUND : activePowerColor;
+      const alpha = 0.9 - (i / traj.length) * 0.54;
+      const radius = (isPowerStep ? 2.6 : 2.3) - (i / traj.length) * 0.85;
+
+      this.aimGraphics.lineStyle(isPowerStep ? 1.8 : 1.4, dotColor, alpha * 0.45);
+      this.aimGraphics.lineBetween(prev.x, prev.y, pt.x, pt.y);
 
       this.aimGraphics.fillStyle(dotColor, alpha);
       this.aimGraphics.fillCircle(pt.x, pt.y, Math.max(1.2, radius));
     }
 
-    // 3. Arrow Tip on immediate launch vector
-    const launchDist = 22 + this.currentAimPower * 25;
-    const arrowX = bx + this.currentAimVector.x * launchDist;
-    const arrowY = by + this.currentAimVector.y * launchDist;
-    const norm = vecNormalize(this.currentAimVector);
-    const perpX = -norm.y;
-    const perpY = norm.x;
+    // 2. Crisp directional stem & arrow tip from active ball
+    const stemStartDist = BALL_RADIUS + 3;
+    const launchDist = isPowerStep ? 18 + previewPower * 28 : 30;
+    const stemStartX = bx + norm.x * stemStartDist;
+    const stemStartY = by + norm.y * stemStartDist;
+    const arrowX = bx + norm.x * launchDist;
+    const arrowY = by + norm.y * launchDist;
 
-    this.aimGraphics.fillStyle(COLOR_AIM_LINE, 0.95);
+    this.aimGraphics.lineStyle(isPowerStep ? 2.4 : 1.8, stemColor, 0.95);
+    this.aimGraphics.lineBetween(
+      stemStartX,
+      stemStartY,
+      arrowX - norm.x * 5,
+      arrowY - norm.y * 5
+    );
+
+    if (isPowerStep) {
+      // Subtle perpendicular lock bracket on power confirmation step
+      const tickDist = BALL_RADIUS + 6;
+      const tickX = bx + norm.x * tickDist;
+      const tickY = by + norm.y * tickDist;
+      this.aimGraphics.lineStyle(2, stemColor, 0.85);
+      this.aimGraphics.lineBetween(
+        tickX - perpX * 4.5,
+        tickY - perpY * 4.5,
+        tickX + perpX * 4.5,
+        tickY + perpY * 4.5
+      );
+    }
+
+    this.aimGraphics.fillStyle(stemColor, 0.98);
     this.aimGraphics.fillTriangle(
       arrowX,
       arrowY,
@@ -723,20 +911,6 @@ export class MiniGolfScene extends Phaser.Scene {
       arrowX - norm.x * 7 - perpX * 4,
       arrowY - norm.y * 7 - perpY * 4
     );
-
-    // 4. Circular Power Arc surrounding the ball
-    const meterRadius = BALL_RADIUS + 7;
-    const powerPct = this.currentAimPower;
-    let meterColor = COLOR_AIM_POWER_LOW;
-    if (powerPct > 0.7) meterColor = COLOR_AIM_POWER_HIGH;
-    else if (powerPct > 0.4) meterColor = COLOR_AIM_POWER_MID;
-
-    this.aimGraphics.lineStyle(3.5, meterColor, 0.9);
-    this.aimGraphics.beginPath();
-    const startAngle = Math.atan2(this.currentAimVector.y, this.currentAimVector.x) - Math.PI / 2;
-    const endAngle = startAngle + powerPct * Math.PI * 2;
-    this.aimGraphics.arc(bx, by, meterRadius, startAngle, endAngle, false);
-    this.aimGraphics.strokePath();
   }
 
   public executePlayerShot(
@@ -746,9 +920,12 @@ export class MiniGolfScene extends Phaser.Scene {
   ): void {
     if (this.isShotInProgress) return;
     this.isShotInProgress = true;
+    this.isCanvasDraggingAim = false;
+    this.callbacks.onShotMotionChange?.(true);
 
     const course = COURSES[this.currentHoleIndex];
     const playerHole = this.holeState[player];
+    const isFirstStroke = playerHole.strokes === 0;
 
     // Trigger swing swoosh & ball strike sound
     this.callbacks.onAudioPlay?.("swing");
@@ -790,18 +967,23 @@ export class MiniGolfScene extends Phaser.Scene {
 
         if (this.currentHoleIndex < COURSES.length - 1) {
           // Transition to next hole
-          this.time.delayedCall(1300, () => {
+          const nextHoleTimer = this.time.delayedCall(1300, () => {
             this.callbacks.onAudioPlay?.("scorecard");
             const nextHoleIndex = this.currentHoleIndex + 1;
             this.currentPlayer = nextHoleIndex % 2 === 0 ? "orange" : "blue";
             this.initHole(nextHoleIndex);
             this.isShotInProgress = false;
+            this.callbacks.onShotMotionChange?.(false);
+            this.resetTurnAimToHole();
             this.callbacks.onTurnChange?.(this.currentPlayer);
             this.checkBotTurn();
           });
+          this.auxiliaryTimers.push(nextHoleTimer);
         } else {
           // Match Complete!
-          this.time.delayedCall(1100, () => {
+          this.isMatchOver = true;
+          const matchOverTimer = this.time.delayedCall(1100, () => {
+            this.callbacks.onShotMotionChange?.(false);
             const orangeTotal = this.holeScores.orange.reduce((a, b) => a + b, 0);
             const blueTotal = this.holeScores.blue.reduce((a, b) => a + b, 0);
             let winner: MiniGolfPlayer | "draw" = "draw";
@@ -815,6 +997,7 @@ export class MiniGolfScene extends Phaser.Scene {
               totalBlue: blueTotal,
             });
           });
+          this.auxiliaryTimers.push(matchOverTimer);
         }
       } else {
         // Hole continues
@@ -824,41 +1007,67 @@ export class MiniGolfScene extends Phaser.Scene {
           this.currentPlayer = player;
         }
         this.isShotInProgress = false;
+        this.callbacks.onShotMotionChange?.(false);
+        this.resetTurnAimToHole();
         this.callbacks.onTurnChange?.(this.currentPlayer);
         this.checkBotTurn();
       }
-    });
+    }, isFirstStroke ? "HOLE IN ONE!" : "SUNK!");
   }
 
   private animateShot(
     player: MiniGolfPlayer,
     sim: SimulationResult,
-    onComplete: () => void
+    onComplete: () => void,
+    sinkLabel = "SUNK!"
   ): void {
+    this.clearShotTimers();
     const ballContainer =
       player === "orange" ? this.orangeBallContainer : this.blueBallContainer;
+    const trailId = player === "orange" ? "mg-orange" : "mg-blue";
+    const ballColor = player === "orange" ? COLOR_ORANGE_BALL : COLOR_BLUE_BALL;
+    const course = COURSES[this.currentHoleIndex];
 
     const traj = sim.trajectory;
     if (traj.length <= 1) {
       ballContainer.setPosition(sim.finalPosition.x, sim.finalPosition.y);
+      this.juice?.clearTrail(trailId);
       onComplete();
       return;
     }
 
     let currentIndex = 0;
 
-    // Schedule audio events along trajectory
+    // Schedule audio, sparks & haptics along trajectory
     for (const ev of sim.events) {
       if (ev.type === "wall_bounce") {
-        this.time.delayedCall(ev.step * (1000 / 120), () => {
+        const bounceTimer = this.time.delayedCall(ev.step * (1000 / 120), () => {
           this.callbacks.onAudioPlay?.("bounce");
+          this.juice?.spawnSparks(ev.x, ev.y, 0xfef3c7, 8, {
+            minSpeed: 45,
+            maxSpeed: 130,
+            lifeMs: 240,
+            shape: "spark",
+          });
+          this.juice?.microShake(2.0, 65);
+          haptics.place();
         });
+        this.scheduledShotTimers.push(bounceTimer);
       } else if (ev.type === "bumper_hit") {
-        this.time.delayedCall(ev.step * (1000 / 120), () => {
+        const bumperTimer = this.time.delayedCall(ev.step * (1000 / 120), () => {
           this.callbacks.onAudioPlay?.("bumper");
           this.hitBumperId = ((ev.extra as Record<string, unknown> | undefined)?.bumperId as string) ?? null;
           this.bumperFlashTimer = 160;
+          this.juice?.spawnSparks(ev.x, ev.y, 0x38bdf8, 12, {
+            minSpeed: 70,
+            maxSpeed: 185,
+            lifeMs: 280,
+            shape: "shard",
+          });
+          this.juice?.microShake(3.0, 90);
+          haptics.impact();
         });
+        this.scheduledShotTimers.push(bumperTimer);
       }
     }
 
@@ -869,14 +1078,79 @@ export class MiniGolfScene extends Phaser.Scene {
         if (currentIndex < traj.length) {
           const pt = traj[currentIndex];
           ballContainer.setPosition(pt.x, pt.y);
+          this.juice?.updateTrail(trailId, pt.x, pt.y, ballColor, 12, BALL_RADIUS * 0.85, 280);
+
+          if (currentIndex % 3 === 0) {
+            for (const surface of course.surfaces) {
+              if (
+                surface.type === "sand" &&
+                pt.x >= surface.x &&
+                pt.x <= surface.x + surface.width &&
+                pt.y >= surface.y &&
+                pt.y <= surface.y + surface.height
+              ) {
+                this.juice?.spawnSparks(pt.x, pt.y, 0xfbbf24, 2, {
+                  minSpeed: 14,
+                  maxSpeed: 44,
+                  minSize: 1.5,
+                  maxSize: 3,
+                  lifeMs: 220,
+                  shape: "square",
+                });
+                break;
+              }
+            }
+          }
           currentIndex++;
         }
 
         if (currentIndex >= traj.length) {
           timer.remove();
+          this.activeShotTimer = null;
+          this.juice?.clearTrail(trailId);
+
+          if (sim.waterHazard) {
+            this.juice?.spawnSparks(sim.finalPosition.x, sim.finalPosition.y, 0x38bdf8, 12, {
+              minSpeed: 55,
+              maxSpeed: 165,
+              lifeMs: 320,
+              shape: "spark",
+            });
+            this.juice?.spawnSparks(sim.finalPosition.x, sim.finalPosition.y, 0xe0f2fe, 6, {
+              minSpeed: 45,
+              maxSpeed: 120,
+              lifeMs: 260,
+              shape: "shard",
+            });
+            this.juice?.microShake(3.0, 100);
+            haptics.error();
+          }
+
           if (sim.sunk) {
+            const holeX = course.hole.x;
+            const holeY = course.hole.y;
+            this.juice?.spawnSparks(holeX, holeY, 0xfbbf24, 18, {
+              minSpeed: 80,
+              maxSpeed: 220,
+              lifeMs: 420,
+              shape: "shard",
+            });
+            this.juice?.spawnSparks(holeX, holeY, ballColor, 10, {
+              minSpeed: 60,
+              maxSpeed: 165,
+              lifeMs: 340,
+              shape: "spark",
+            });
+            this.juice?.spawnFloatingText(holeX, holeY - 14, sinkLabel, "#fbbf24", {
+              fontSize: "14px",
+              risePx: 32,
+              durationMs: 900,
+            });
+            this.juice?.microShake(3.2, 110);
+            haptics.win();
+
             // Sinking spiral into hole center
-            this.tweens.add({
+            const sinkTween = this.tweens.add({
               targets: ballContainer,
               scale: 0.1,
               alpha: 0,
@@ -886,6 +1160,7 @@ export class MiniGolfScene extends Phaser.Scene {
                 onComplete();
               },
             });
+            this.ballSinkTweens.push(sinkTween);
           } else {
             ballContainer.setPosition(sim.finalPosition.x, sim.finalPosition.y);
             onComplete();
@@ -893,6 +1168,7 @@ export class MiniGolfScene extends Phaser.Scene {
         }
       },
     });
+    this.activeShotTimer = timer;
   }
 
   private checkBotTurn(): void {
@@ -906,7 +1182,7 @@ export class MiniGolfScene extends Phaser.Scene {
     const course = COURSES[this.currentHoleIndex];
 
     // Realistic human hesitation before aiming
-    this.time.delayedCall(650, () => {
+    const aimDelayTimer = this.time.delayedCall(650, () => {
       if (this.currentPlayer !== "blue" || this.isShotInProgress) return;
 
       const decision = MiniGolfBotController.calculateShot(
@@ -916,17 +1192,18 @@ export class MiniGolfScene extends Phaser.Scene {
       );
 
       // Brief aim preview display for bot
-      this.isAiming = true;
-      this.aimStartPos = { ...botHole.ballPosition };
-      this.currentAimVector = decision.aim;
-      this.currentAimPower = decision.power;
+      this.isBotAiming = true;
+      this.botAimVector = decision.aim;
+      this.botAimPower = decision.power;
 
-      this.time.delayedCall(550, () => {
-        this.isAiming = false;
+      const fireTimer = this.time.delayedCall(550, () => {
+        this.isBotAiming = false;
         this.aimGraphics.clear();
         this.executePlayerShot("blue", decision.aim, decision.power);
       });
+      this.auxiliaryTimers.push(fireTimer);
     });
+    this.auxiliaryTimers.push(aimDelayTimer);
   }
 
   private showWaterHazardBanner(): void {
@@ -963,6 +1240,8 @@ export class MiniGolfScene extends Phaser.Scene {
     onComplete?: () => void
   ): void {
     this.isShotInProgress = true;
+    this.isCanvasDraggingAim = false;
+    this.callbacks.onShotMotionChange?.(true);
     this.callbacks.onAudioPlay?.("swing");
     this.callbacks.onAudioPlay?.("hit");
 
@@ -978,6 +1257,36 @@ export class MiniGolfScene extends Phaser.Scene {
 
     this.animateShot(player, sim, () => {
       this.isShotInProgress = false;
+
+      if (this.pendingAuthoritativeSync) {
+        const pending = this.pendingAuthoritativeSync;
+        this.pendingAuthoritativeSync = null;
+        this.applyAuthoritativeSyncNow(
+          pending.holeIndex,
+          pending.currentPlayer,
+          pending.orangePos,
+          pending.bluePos,
+          pending.orangeFinished,
+          pending.blueFinished,
+          pending.turnSignature
+        );
+      } else {
+        this.orangeBallContainer.setPosition(
+          this.holeState.orange.ballPosition.x,
+          this.holeState.orange.ballPosition.y
+        );
+        this.orangeBallContainer.setScale(1);
+        this.orangeBallContainer.setAlpha(this.holeState.orange.finished ? 0 : 1);
+
+        this.blueBallContainer.setPosition(
+          this.holeState.blue.ballPosition.x,
+          this.holeState.blue.ballPosition.y
+        );
+        this.blueBallContainer.setScale(1);
+        this.blueBallContainer.setAlpha(this.holeState.blue.finished ? 0 : 1);
+        this.resetTurnAimToHole();
+      }
+
       if (waterHazard) {
         this.showWaterHazardBanner();
         this.callbacks.onAudioPlay?.("water");
@@ -985,6 +1294,7 @@ export class MiniGolfScene extends Phaser.Scene {
       if (sunk) {
         this.callbacks.onAudioPlay?.("sink");
       }
+      this.callbacks.onShotMotionChange?.(false);
       onComplete?.();
     });
   }
@@ -995,7 +1305,41 @@ export class MiniGolfScene extends Phaser.Scene {
     orangePos: Vector2,
     bluePos: Vector2,
     orangeFinished: boolean,
-    blueFinished: boolean
+    blueFinished: boolean,
+    turnSignature?: string
+  ): void {
+    if (this.isShotInProgress) {
+      this.pendingAuthoritativeSync = {
+        holeIndex,
+        currentPlayer,
+        orangePos: { ...orangePos },
+        bluePos: { ...bluePos },
+        orangeFinished,
+        blueFinished,
+        turnSignature,
+      };
+      return;
+    }
+
+    this.applyAuthoritativeSyncNow(
+      holeIndex,
+      currentPlayer,
+      orangePos,
+      bluePos,
+      orangeFinished,
+      blueFinished,
+      turnSignature
+    );
+  }
+
+  private applyAuthoritativeSyncNow(
+    holeIndex: number,
+    currentPlayer: MiniGolfPlayer,
+    orangePos: Vector2,
+    bluePos: Vector2,
+    orangeFinished: boolean,
+    blueFinished: boolean,
+    turnSignature?: string
   ): void {
     if (this.currentHoleIndex !== holeIndex) {
       this.initHole(holeIndex);
@@ -1007,23 +1351,75 @@ export class MiniGolfScene extends Phaser.Scene {
     this.holeState.blue.ballPosition = { ...bluePos };
     this.holeState.blue.finished = blueFinished;
 
-    if (!this.isShotInProgress) {
-      this.orangeBallContainer.setPosition(orangePos.x, orangePos.y);
-      this.orangeBallContainer.setAlpha(orangeFinished ? 0 : 1);
-      this.blueBallContainer.setPosition(bluePos.x, bluePos.y);
-      this.blueBallContainer.setAlpha(blueFinished ? 0 : 1);
+    this.orangeBallContainer.setPosition(orangePos.x, orangePos.y);
+    this.orangeBallContainer.setScale(1);
+    this.orangeBallContainer.setAlpha(orangeFinished ? 0 : 1);
+    this.blueBallContainer.setPosition(bluePos.x, bluePos.y);
+    this.blueBallContainer.setScale(1);
+    this.blueBallContainer.setAlpha(blueFinished ? 0 : 1);
+
+    const resolvedKey =
+      turnSignature ??
+      `${holeIndex}:${currentPlayer}:${Math.round(orangePos.x)},${Math.round(orangePos.y)}:${Math.round(bluePos.x)},${Math.round(bluePos.y)}`;
+    if (resolvedKey !== this.lastOnlineTurnKey) {
+      this.lastOnlineTurnKey = resolvedKey;
+      this.resetTurnAimToHole();
     }
   }
 
   public restartMatch(): void {
+    this.clearShotTimers();
+    this.clearAuxiliaryTimers();
+    this.juice?.reset();
     this.currentHoleIndex = 0;
     this.startingPlayer = "orange";
     this.currentPlayer = "orange";
     this.isShotInProgress = false;
+    this.isMatchOver = false;
+    this.isPaused = false;
+    this.isCanvasDraggingAim = false;
+    this.isBotAiming = false;
+    this.lastOnlineTurnKey = null;
+    this.pendingAuthoritativeSync = null;
     this.holeScores = { orange: [], blue: [] };
     this.initHole(0);
+    this.callbacks.onShotMotionChange?.(false);
+    this.resetTurnAimToHole();
     this.callbacks.onTurnChange?.(this.currentPlayer);
     this.callbacks.onScoreUpdate?.(this.holeScores);
     this.checkBotTurn();
+  }
+
+  private clearShotTimers(): void {
+    if (this.activeShotTimer) {
+      this.activeShotTimer.remove();
+      this.activeShotTimer = null;
+    }
+    for (const t of this.scheduledShotTimers) {
+      t.remove();
+    }
+    this.scheduledShotTimers = [];
+    for (const tw of this.ballSinkTweens) {
+      tw.stop();
+    }
+    this.ballSinkTweens = [];
+  }
+
+  private clearAuxiliaryTimers(): void {
+    for (const t of this.auxiliaryTimers) {
+      t.remove();
+    }
+    this.auxiliaryTimers = [];
+  }
+
+  private shutdown(): void {
+    this.clearShotTimers();
+    this.clearAuxiliaryTimers();
+    this.juice?.destroy();
+    this.juice = null;
+    this.input.off("pointerdown", this.handlePointerDown, this);
+    this.input.off("pointermove", this.handlePointerMove, this);
+    this.input.off("pointerup", this.handlePointerUp, this);
+    this.input.off("pointerupoutside", this.handlePointerUp, this);
   }
 }

@@ -3,6 +3,9 @@
 import Link from "next/link";
 import { soundManager } from "@/platform/audio";
 import type { OnlineUnoNoMercyState } from "@/platform/multiplayer/types";
+import { TactileSurface, TapRippleLayer } from "@/components/game-ui/tactile/TactileSurface";
+import { useTapRipple } from "@/components/game-ui/tactile/useTapRipple";
+import { haptics } from "@/platform/haptics/haptics";
 
 interface UnoResultModalProps {
   gameState: OnlineUnoNoMercyState;
@@ -29,6 +32,7 @@ export function UnoResultModal({
   onLeaveRoom,
   onClose,
 }: UnoResultModalProps) {
+  const catalogRipple = useTapRipple();
   const isSingleLoser = gameState.resultReason === "single_loser_mercy";
   const iLostSingleLoser = isSingleLoser && gameState.loserId === myPlayerId;
 
@@ -77,9 +81,9 @@ export function UnoResultModal({
       role="dialog"
       aria-modal="true"
       aria-label="Match Result"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-md p-4"
     >
-      <div className="w-full max-w-sm rounded-2xl bg-white border border-[#e6e3dc] shadow-xl p-5 flex flex-col gap-3.5 text-[#1c1917]">
+      <div className="modal-spring-in w-full max-w-sm rounded-2xl bg-white/95 backdrop-blur-md border border-[#e6e3dc] shadow-xl p-5 flex flex-col gap-3.5 text-[#1c1917]">
         {/* Header Row */}
         <div className="flex items-start justify-between gap-2">
           <div>
@@ -165,30 +169,37 @@ export function UnoResultModal({
         <div className="flex flex-col gap-2 pt-1">
           {isHost ? (
             <>
-              <button
+              <TactileSurface
+                as="button"
                 type="button"
+                rippleColor="rgba(255, 255, 255, 0.25)"
                 onClick={() => {
                   soundManager.play("buttonClick");
                   onPlayAgain();
                 }}
-                className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 transition-colors cursor-pointer shadow-xs"
+                className="tactile-btn w-full py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 cursor-pointer"
               >
-                {livePlayerCount >= 2
-                  ? `Play Again (${livePlayerCount} Players)`
-                  : "Play Again (Back to Waiting Room)"}
-              </button>
+                <span className="relative z-10">
+                  {livePlayerCount >= 2
+                    ? `Play Again (${livePlayerCount} Players)`
+                    : "Play Again (Back to Waiting Room)"}
+                </span>
+              </TactileSurface>
 
               {livePlayerCount >= 2 && (
-                <button
+                <TactileSurface
+                  as="button"
                   type="button"
                   onClick={() => {
                     soundManager.play("buttonClick");
                     onReturnToWaitingRoom();
                   }}
-                  className="w-full py-2 px-4 rounded-xl text-xs font-semibold text-[#1c1917] bg-[#f7f6f2] hover:bg-[#eeece6] border border-[#e6e3dc] transition-colors cursor-pointer"
+                  className="tactile-btn w-full py-2 px-4 rounded-xl text-xs font-semibold text-[#1c1917] bg-[#f7f6f2] hover:bg-[#eeece6] border border-[#e6e3dc] cursor-pointer"
                 >
-                  Waiting Room &amp; Change Settings
-                </button>
+                  <span className="relative z-10">
+                    Waiting Room &amp; Change Settings
+                  </span>
+                </TactileSurface>
               )}
             </>
           ) : (
@@ -198,26 +209,33 @@ export function UnoResultModal({
             </div>
           )}
 
-          <button
+          <TactileSurface
+            as="button"
             type="button"
             onClick={() => {
               soundManager.play("buttonClick");
               onLeaveRoom();
             }}
-            className="w-full py-2 px-4 rounded-xl text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-colors cursor-pointer"
+            className="tactile-btn w-full py-2 px-4 rounded-xl text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 cursor-pointer"
           >
-            Leave Room
-          </button>
+            <span className="relative z-10">Leave Room</span>
+          </TactileSurface>
 
           <Link
             href="/"
+            onPointerDown={catalogRipple.spawnRipple}
             onClick={() => {
+              haptics.tap();
               soundManager.play("buttonClick");
               onLeaveRoom();
             }}
-            className="w-full py-2 px-4 rounded-xl text-xs font-semibold text-[#6b665f] hover:text-[#1c1917] hover:bg-[#f0eee9] border border-[#e6e3dc] text-center transition-colors block"
+            className="tactile-btn relative overflow-hidden w-full py-2 px-4 rounded-xl text-xs font-semibold text-[#6b665f] hover:text-[#1c1917] hover:bg-[#f0eee9] border border-[#e6e3dc] text-center block"
           >
-            Home
+            <TapRippleLayer
+              ripples={catalogRipple.ripples}
+              onRemove={catalogRipple.removeRipple}
+            />
+            <span className="relative z-10">Home</span>
           </Link>
         </div>
       </div>

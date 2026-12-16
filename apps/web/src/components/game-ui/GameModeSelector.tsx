@@ -4,6 +4,41 @@ import { ReactNode, useState } from "react";
 import { DifficultySlider } from "./DifficultySlider";
 import { soundManager } from "@/platform/audio";
 import { enterFullscreenIfAllowed } from "@/platform/fullscreen/fullscreenManager";
+import { haptics } from "@/platform/haptics/haptics";
+import { TactileSurface } from "./tactile/TactileSurface";
+
+function ModeCartridgeIcon({ modeId }: { modeId: string }) {
+  const lower = modeId.toLowerCase();
+  if (lower.includes("bot") || lower.includes("ai")) {
+    return (
+      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-[#eff6ff] border border-[#bfdbfe] text-[#2563eb]" aria-hidden="true">
+        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <rect x="6" y="7" width="12" height="10" rx="2.5" />
+          <path strokeLinecap="round" d="M12 4v3M9 12h.01M15 12h.01" />
+        </svg>
+      </span>
+    );
+  }
+  if (lower.includes("online") || lower.includes("multi")) {
+    return (
+      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-[#ecfdf5] border border-[#bbf7d0] text-[#16a34a]" aria-hidden="true">
+        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <circle cx="12" cy="12" r="9" />
+          <path strokeLinecap="round" d="M3.6 9h16.8M3.6 15h16.8M12 3a13 13 0 010 18M12 3a13 13 0 000 18" />
+        </svg>
+      </span>
+    );
+  }
+  return (
+    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-[#fff7ed] border border-[#fed7aa] text-[#e0530a]" aria-hidden="true">
+      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+        <circle cx="9" cy="9" r="3" />
+        <circle cx="16" cy="9" r="2.5" />
+        <path strokeLinecap="round" d="M4 19a5 5 0 0110 0M14 19a4 4 0 016 0" />
+      </svg>
+    </span>
+  );
+}
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -129,7 +164,7 @@ export function GameModeSelector({
 
   return (
     <div
-      className={`relative z-10 w-full max-w-sm sm:max-w-md mx-auto bg-white border border-[#e6e3dc] rounded-2xl sm:rounded-3xl p-6 sm:p-8 shadow-sm flex flex-col items-center text-center transition-all ${className}`}
+      className={`tactile-card relative z-10 w-full max-w-sm sm:max-w-md mx-auto bg-white/95 backdrop-blur-md border border-[#e6e3dc] rounded-2xl sm:rounded-3xl p-6 sm:p-8 flex flex-col items-center text-center ${className}`}
     >
       {currentScreen === "main" ? (
         <div className="w-full flex flex-col items-center space-y-6 sm:space-y-8">
@@ -143,18 +178,22 @@ export function GameModeSelector({
             </p>
           </div>
 
-          {/* Mode Options List - ONLY clear labels with right-arrow affordance */}
+          {/* Mode Options List - tactile game cartridges */}
           <div className="w-full max-w-xs sm:max-w-sm mx-auto space-y-3 sm:space-y-3.5">
-            {modes.map((mode) =>
+            {modes.map((mode, idx) =>
               mode.disabled ? (
                 <button
                   key={mode.id}
                   type="button"
                   disabled
                   aria-disabled="true"
-                  className="w-full min-h-[54px] sm:min-h-[58px] py-3.5 sm:py-4 px-5 sm:px-6 rounded-xl sm:rounded-2xl bg-[#faf9f6]/50 border border-[#eeece6] text-[#9c978e] cursor-not-allowed flex items-center justify-between opacity-60 text-left"
+                  style={{ animationDelay: `${idx * 55}ms` }}
+                  className="mode-card-stagger w-full min-h-[56px] sm:min-h-[60px] py-3 sm:py-3.5 px-4 sm:px-5 rounded-xl sm:rounded-2xl bg-[#faf9f6]/50 border border-[#eeece6] text-[#9c978e] cursor-not-allowed flex items-center justify-between opacity-60 text-left"
                 >
-                  <span className="text-base sm:text-lg font-medium">{mode.label}</span>
+                  <span className="flex items-center gap-3">
+                    <ModeCartridgeIcon modeId={mode.id} />
+                    <span className="text-base sm:text-lg font-medium">{mode.label}</span>
+                  </span>
                   {mode.disabledBadge && (
                     <span className="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-[#eeece6] text-[#6b665f] font-semibold">
                       {mode.disabledBadge}
@@ -162,38 +201,46 @@ export function GameModeSelector({
                   )}
                 </button>
               ) : (
-                <button
+                <TactileSurface
+                  as="button"
                   key={mode.id}
                   type="button"
                   onClick={() => handleModeClick(mode)}
-                  className="group w-full min-h-[54px] sm:min-h-[58px] py-3.5 sm:py-4 px-5 sm:px-6 rounded-xl sm:rounded-2xl bg-[#faf9f6] hover:bg-[#f0eee9] active:bg-[#e7e4dc] border border-[#e6e3dc] hover:border-[#1c1917] text-[#1c1917] transition-all duration-200 active:scale-[0.98] shadow-2xs flex items-center justify-between cursor-pointer text-left"
+                  rippleColor="rgba(28, 25, 23, 0.14)"
+                  style={{ animationDelay: `${idx * 55}ms` }}
+                  className="mode-card-stagger tactile-btn group w-full min-h-[56px] sm:min-h-[60px] py-3 sm:py-3.5 px-4 sm:px-5 rounded-xl sm:rounded-2xl bg-[#faf9f6] hover:bg-white active:bg-[#f0eee9] border border-[#e6e3dc] hover:border-[#1c1917] text-[#1c1917] flex items-center justify-between cursor-pointer text-left"
                 >
-                  <span className="text-base sm:text-lg font-semibold tracking-tight text-[#1c1917] group-hover:text-black transition-colors">
-                    {mode.label}
+                  <span className="relative z-10 flex items-center gap-3">
+                    <ModeCartridgeIcon modeId={mode.id} />
+                    <span className="text-base sm:text-lg font-semibold tracking-tight text-[#1c1917] group-hover:text-black transition-colors">
+                      {mode.label}
+                    </span>
                   </span>
-                  <span className="text-[#9c978e] group-hover:text-[#1c1917] group-hover:translate-x-1 transition-all text-base sm:text-lg font-bold">
+                  <span className="relative z-10 text-[#9c978e] group-hover:text-[#1c1917] group-hover:translate-x-1 transition-all text-base sm:text-lg font-bold">
                     →
                   </span>
-                </button>
+                </TactileSurface>
               )
             )}
 
             {onHowToPlay && (
-              <button
+              <TactileSurface
+                as="button"
                 type="button"
                 onClick={() => {
                   soundManager.play("buttonClick");
                   onHowToPlay();
                 }}
-                className="tactile-btn group w-full min-h-[48px] sm:min-h-[52px] py-3 px-5 sm:px-6 rounded-xl sm:rounded-2xl bg-white hover:bg-[#faf9f6] active:bg-[#f0eee9] border border-[#e6e3dc] hover:border-[#1c1917] text-[#1c1917] transition-all duration-200 active:scale-[0.98] shadow-2xs flex items-center justify-center gap-2.5 cursor-pointer text-center"
+                style={{ animationDelay: `${modes.length * 55}ms` }}
+                className="mode-card-stagger tactile-btn group w-full min-h-[48px] sm:min-h-[52px] py-3 px-5 sm:px-6 rounded-xl sm:rounded-2xl bg-white hover:bg-[#faf9f6] active:bg-[#f0eee9] border border-[#e6e3dc] hover:border-[#1c1917] text-[#1c1917] flex items-center justify-center gap-2.5 cursor-pointer text-center"
               >
-                <span className="w-5 h-5 rounded-full border border-[#d2cecd] group-hover:border-[#1c1917] text-[#6b665f] group-hover:text-[#1c1917] flex items-center justify-center text-xs font-bold transition-colors">
+                <span className="relative z-10 w-5 h-5 rounded-full border border-[#d2cecd] group-hover:border-[#1c1917] text-[#6b665f] group-hover:text-[#1c1917] flex items-center justify-center text-xs font-bold transition-colors">
                   ?
                 </span>
-                <span className="text-sm sm:text-base font-semibold tracking-tight text-[#1c1917] group-hover:text-black transition-colors">
+                <span className="relative z-10 text-sm sm:text-base font-semibold tracking-tight text-[#1c1917] group-hover:text-black transition-colors">
                   {howToPlayLabel}
                 </span>
-              </button>
+              </TactileSurface>
             )}
           </div>
 
@@ -223,23 +270,25 @@ export function GameModeSelector({
                 {activeMode.config.values.map((val) => {
                   const isSelected = configValue === val;
                   return (
-                    <button
+                    <TactileSurface
+                      as="button"
                       key={val}
                       type="button"
+                      rippleColor={isSelected ? "rgba(255, 255, 255, 0.25)" : "rgba(28, 25, 23, 0.14)"}
                       onClick={() => {
                         if (val !== configValue) {
                           soundManager.play("buttonClick");
                         }
                         setConfigValue(val);
                       }}
-                      className={`py-3 px-3 rounded-lg sm:rounded-xl text-xs sm:text-sm font-bold uppercase tracking-wider transition-all cursor-pointer ${
+                      className={`tactile-btn py-3 px-3 rounded-lg sm:rounded-xl text-xs sm:text-sm font-bold uppercase tracking-wider cursor-pointer ${
                         isSelected
-                          ? "bg-[#1c1917] text-white shadow-xs scale-[1.02]"
+                          ? "bg-[#1c1917] text-white scale-[1.02]"
                           : "text-[#6b665f] hover:text-[#1c1917] hover:bg-[#f0eee9]"
                       }`}
                     >
-                      {val}
-                    </button>
+                      <span className="relative z-10">{val}</span>
+                    </TactileSurface>
                   );
                 })}
               </div>
@@ -255,17 +304,22 @@ export function GameModeSelector({
 
           {/* Actions */}
           <div className="w-full max-w-xs sm:max-w-sm mx-auto space-y-3">
-            <button
+            <TactileSurface
+              as="button"
               type="button"
+              rippleColor="rgba(255, 255, 255, 0.26)"
               onClick={handleStartConfigured}
-              className="w-full min-h-[50px] sm:min-h-[54px] py-3.5 px-6 rounded-xl sm:rounded-2xl bg-[#1c1917] hover:bg-[#322f2c] active:bg-black text-white font-semibold text-sm sm:text-base tracking-wide transition-all shadow-sm active:scale-[0.98] cursor-pointer"
+              className="tactile-btn w-full min-h-[50px] sm:min-h-[54px] py-3.5 px-6 rounded-xl sm:rounded-2xl bg-[#1c1917] hover:bg-[#322f2c] active:bg-black text-white font-semibold text-sm sm:text-base tracking-wide cursor-pointer"
             >
-              {activeMode.config.startLabel ?? "Start Match"}
-            </button>
+              <span className="relative z-10">{activeMode.config.startLabel ?? "Start Match"}</span>
+            </TactileSurface>
 
             <button
               type="button"
-              onClick={handleBackToModes}
+              onClick={() => {
+                haptics.tap();
+                handleBackToModes();
+              }}
               className="w-full py-2 text-xs sm:text-sm font-semibold text-[#6b665f] hover:text-[#1c1917] transition-colors cursor-pointer"
             >
               ← Back to modes

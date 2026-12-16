@@ -4,6 +4,7 @@ import { useState } from "react";
 import { soundManager } from "@/platform/audio";
 import { enterFullscreenIfAllowed } from "@/platform/fullscreen/fullscreenManager";
 import type { RoomPlayerDto, UnoSettings } from "@/platform/multiplayer/types";
+import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 
 interface UnoWaitingRoomProps {
   roomCode: string;
@@ -455,32 +456,37 @@ export function UnoWaitingRoom({
 
         {/* Footer Actions */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#e6e3dc]">
-          <button
+          <TactileSurface
+            as="button"
             type="button"
             onClick={() => {
               soundManager.play("buttonClick");
               onLeaveRoom();
             }}
-            className="px-4 py-2.5 rounded-xl bg-[#f7f6f2] hover:bg-[#eeece6] border border-[#e6e3dc] text-xs font-semibold text-[#6b665f] hover:text-[#1c1917] cursor-pointer transition-colors"
+            className="tactile-btn px-4 py-2.5 rounded-xl bg-[#f7f6f2] hover:bg-[#eeece6] border border-[#e6e3dc] text-xs font-semibold text-[#6b665f] hover:text-[#1c1917] cursor-pointer"
           >
-            Leave Room
-          </button>
+            <span className="relative z-10">Leave Room</span>
+          </TactileSurface>
 
           {isHost ? (
-            <button
+            <TactileSurface
+              as="button"
               type="button"
               disabled={!canStart}
+              rippleColor="rgba(255, 255, 255, 0.24)"
               onClick={() => {
                 soundManager.play("buttonClick");
                 void enterFullscreenIfAllowed();
                 onStartGame();
               }}
-              className="flex-1 sm:flex-none px-6 py-2.5 rounded-xl bg-[#1c1917] hover:bg-[#322f2c] disabled:bg-[#d2cecd] disabled:text-[#6b665f] text-white text-sm font-bold shadow-xs cursor-pointer disabled:cursor-not-allowed transition-colors"
+              className="tactile-btn flex-1 sm:flex-none px-6 py-2.5 rounded-xl bg-[#1c1917] hover:bg-[#322f2c] disabled:bg-[#d2cecd] disabled:text-[#6b665f] text-white text-sm font-bold cursor-pointer disabled:cursor-not-allowed"
             >
-              {players.length < 2
-                ? "Waiting for at least 1 more player..."
-                : `Start Match (${players.length} Players)`}
-            </button>
+              <span className="relative z-10">
+                {players.length < 2
+                  ? "Waiting for at least 1 more player..."
+                  : `Start Match (${players.length} Players)`}
+              </span>
+            </TactileSurface>
           ) : (
             <div className="px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800 animate-pulse">
               Waiting for Host to start the match...

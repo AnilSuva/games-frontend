@@ -26,6 +26,8 @@ import { requestBotMove, type BotDifficulty } from "../bot";
 import { WallMazeBoard, type InteractionMode } from "./WallMazeBoard";
 import { WallMazeHeader } from "./WallMazeHeader";
 import { WallMazeHowToPlayModal } from "./WallMazeHowToPlayModal";
+import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
+import { haptics } from "@/platform/haptics/haptics";
 
 interface SessionConfig {
   mode: "local-2p" | "pvp-bot" | "online-2p";
@@ -149,6 +151,7 @@ export default function WallMazeGame({
   );
 
   const handleOnlineActionError = useCallback(() => {
+    haptics.error();
     soundManager.play("tileBreak");
     setInteractionMode("move");
     setGhostWall(null);
@@ -673,6 +676,7 @@ export default function WallMazeGame({
           orientation: wallOrientation,
         });
       } else {
+        haptics.error();
         soundManager.play("tileBreak");
         setInvalidShakeKey((k) => k + 1);
         setGhostWall({ row, col });
@@ -707,6 +711,7 @@ export default function WallMazeGame({
             wallOrientation
           );
           if (!check.valid) {
+            haptics.error();
             setInvalidShakeKey((k) => k + 1);
           }
         }
@@ -946,6 +951,8 @@ export default function WallMazeGame({
           pawns={activeState.pawns}
           walls={activeState.walls}
           currentPlayer={activeState.currentPlayer}
+          winner={activeState.winner}
+          moveCount={activeState.moveCount}
           validPawnMoves={validPawnMoves}
           interactionMode={interactionMode}
           wallOrientation={wallOrientation}
@@ -984,76 +991,89 @@ export default function WallMazeGame({
           {/* Bottom Action Dock */}
           {interactionMode === "move" ? (
             <div className="w-full h-11 grid grid-cols-2 gap-2">
-              <button
+              <TactileSurface
+                as="button"
                 type="button"
+                rippleColor="rgba(255, 255, 255, 0.22)"
                 disabled={!isHumanTurn}
                 onClick={() => handleSwitchInteractionMode("move")}
-                className="h-full rounded-xl bg-[#1c1917] text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                className="tactile-btn h-full rounded-xl bg-[#1c1917] text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
-                <span
-                  className="w-2 h-2 rounded-full"
-                  style={{
-                    backgroundColor:
-                      activeState.currentPlayer === "X" ? "#e0530a" : "#2563eb",
-                  }}
-                />
-                Move Pawn
-              </button>
+                <span className="relative z-10 flex items-center gap-1.5">
+                  <span
+                    className="w-2 h-2 rounded-full"
+                    style={{
+                      backgroundColor:
+                        activeState.currentPlayer === "X" ? "#e0530a" : "#2563eb",
+                    }}
+                  />
+                  Move Pawn
+                </span>
+              </TactileSurface>
 
-              <button
+              <TactileSurface
+                as="button"
                 type="button"
                 disabled={!isHumanTurn || activePlayerWallsLeft <= 0}
                 onClick={() => handleSwitchInteractionMode("wall")}
-                className="h-full rounded-xl bg-white hover:bg-[#faf9f6] active:bg-[#f0eee9] border border-[#e6e3dc] hover:border-[#1c1917] text-[#1c1917] text-xs font-semibold flex items-center justify-center gap-1.5 shadow-2xs transition-all active:scale-[0.98] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                className="tactile-btn h-full rounded-xl bg-white hover:bg-[#faf9f6] active:bg-[#f0eee9] border border-[#e6e3dc] hover:border-[#1c1917] text-[#1c1917] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               >
-                <span className="w-3.5 h-1 rounded-full bg-[#1c1917]" />
-                Place Wall ({activePlayerWallsLeft})
-              </button>
+                <span className="relative z-10 flex items-center gap-1.5">
+                  <span className="w-3.5 h-1 rounded-full bg-[#1c1917]" />
+                  Place Wall ({activePlayerWallsLeft})
+                </span>
+              </TactileSurface>
             </div>
           ) : (
             <div className="w-full h-11 grid grid-cols-3 gap-2">
-              <button
+              <TactileSurface
+                as="button"
                 type="button"
                 disabled={!isHumanTurn}
                 onClick={() => handleSwitchInteractionMode("move")}
-                className="h-full rounded-xl bg-white hover:bg-[#faf9f6] active:bg-[#f0eee9] border border-[#e6e3dc] text-[#1c1917] text-xs font-semibold flex items-center justify-center gap-1 transition-all active:scale-[0.98] cursor-pointer disabled:opacity-50"
+                className="tactile-btn h-full rounded-xl bg-white hover:bg-[#faf9f6] active:bg-[#f0eee9] border border-[#e6e3dc] text-[#1c1917] text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
               >
-                ← Move
-              </button>
+                <span className="relative z-10">← Move</span>
+              </TactileSurface>
 
-              <button
+              <TactileSurface
+                as="button"
                 type="button"
                 disabled={!isHumanTurn}
                 onClick={handleToggleOrientation}
                 aria-label={`Rotate wall orientation, currently ${
                   wallOrientation === "h" ? "horizontal" : "vertical"
                 }`}
-                className="h-full rounded-xl bg-[#faf9f6] hover:bg-[#f0eee9] active:bg-[#e7e4dc] border border-[#e6e3dc] hover:border-[#1c1917] text-[#1c1917] text-xs font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] cursor-pointer disabled:opacity-50"
+                className="tactile-btn h-full rounded-xl bg-[#faf9f6] hover:bg-[#f0eee9] active:bg-[#e7e4dc] border border-[#e6e3dc] hover:border-[#1c1917] text-[#1c1917] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
-                <span
-                  className={`rounded-full bg-[#1c1917] transition-transform ${
-                    wallOrientation === "h" ? "w-4 h-1" : "w-1 h-4"
-                  }`}
-                />
-                <span>{wallOrientation === "h" ? "Horiz (R)" : "Vert (R)"}</span>
-              </button>
+                <span className="relative z-10 flex items-center gap-1.5">
+                  <span
+                    className={`rounded-full bg-[#1c1917] transition-transform ${
+                      wallOrientation === "h" ? "w-4 h-1" : "w-1 h-4"
+                    }`}
+                  />
+                  <span>{wallOrientation === "h" ? "Horiz (R)" : "Vert (R)"}</span>
+                </span>
+              </TactileSurface>
 
-              <button
+              <TactileSurface
+                as="button"
                 type="button"
+                rippleColor="rgba(255, 255, 255, 0.25)"
                 disabled={!isHumanTurn || !ghostWall || !ghostValidation?.valid}
                 onClick={() => {
                   if (ghostWall && ghostValidation?.valid) {
                     attemptPlaceWall(ghostWall.row, ghostWall.col);
                   }
                 }}
-                className={`h-full rounded-xl text-xs font-semibold flex items-center justify-center transition-all shadow-xs ${
+                className={`tactile-btn h-full rounded-xl text-xs font-semibold flex items-center justify-center ${
                   isHumanTurn && ghostWall && ghostValidation?.valid
-                    ? "bg-[#10b981] hover:bg-[#059669] active:scale-[0.98] text-white cursor-pointer"
+                    ? "bg-[#10b981] hover:bg-[#059669] text-white cursor-pointer"
                     : "bg-[#eeece6] text-[#9c978e] cursor-not-allowed"
                 }`}
               >
-                Confirm Wall
-              </button>
+                <span className="relative z-10">Confirm Wall</span>
+              </TactileSurface>
             </div>
           )}
         </div>

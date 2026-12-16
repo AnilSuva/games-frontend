@@ -28,6 +28,9 @@ import {
   type ResultSound,
 } from "@/games/common/resultSound";
 import { useOnlineCheckers } from "@/platform/multiplayer/useOnlineCheckers";
+import { useBoardShockwave } from "@/components/game-ui/tactile/useBoardShockwave";
+import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
+import { haptics } from "@/platform/haptics/haptics";
 
 interface AnimatingMove {
   from: number;
@@ -91,6 +94,7 @@ export default function CheckersGame({
   onScoreUpdate,
   onReady,
   onLifecycleChange,
+  onTurnChange,
 }: GameHostProps) {
   const [inModeSelection, setInModeSelection] = useState<boolean>(true);
   const [sessionConfig, setSessionConfig] = useState<SessionConfig>({
@@ -114,8 +118,25 @@ export default function CheckersGame({
 
   // Moving piece animation state
   const [animatingMove, setAnimatingMove] = useState<AnimatingMove | null>(null);
+  const [promotedSquare, setPromotedSquare] = useState<number | null>(null);
+  const [capturedPhantom, setCapturedPhantom] = useState<{
+    idx: number;
+    player: PlatformPlayer;
+    wasKing: boolean;
+    id: number;
+  } | null>(null);
   const animTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const promoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const captureTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const moveCounterRef = useRef<number>(0);
+
+  const {
+    triggerWave,
+    clearShockwave,
+    getCellEffects,
+    boardKickClass,
+    boardKickStyle,
+  } = useBoardShockwave(8, 8);
 
   const triggerSlideAnimation = useCallback((from: number, to: number, moveId?: number) => {
     if (animTimerRef.current) {
@@ -140,6 +161,14 @@ export default function CheckersGame({
 
   useEffect(() => {
     void soundManager.preloadResultSounds();
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (animTimerRef.current) clearTimeout(animTimerRef.current);
+      if (promoTimerRef.current) clearTimeout(promoTimerRef.current);
+      if (captureTimerRef.current) clearTimeout(captureTimerRef.current);
+    };
   }, []);
 
   // Initial lifecycle synchronization
@@ -184,6 +213,142 @@ export default function CheckersGame({
 
   // Perspective inversion: Blue player plays from bottom perspective in online mode
   const isFlippedPerspective = isOnlineMode && online.myRole === "blue";
+
+  // Synchronize active player turn with shell ambient turn aura
+  useEffect(() => {
+    if (inModeSelection || currentStatus !== "in_progress") {
+      onTurnChange?.(null);
+      return;
+    }
+    if (isOnlineMode && (!online.gameState || online.connectionState !== "in_game")) {
+      onTurnChange?.(null);
+      return;
+    }
+    onTurnChange?.(currentPlayer === "orange" ? "X" : "O");
+  }, [
+    inModeSelection,
+    currentStatus,
+    isOnlineMode,
+    online.gameState,
+    online.connectionState,
+    currentPlayer,
+    onTurnChange,
+  ]);
+
+  // Observe board diffs across Local, Bot, and Online modes for kinetic recoil, captures & crowns
+  const prevObservedBoardRef = useRef<readonly Piece[]>(currentBoard);
+  const prevObservedStatusRef = useRef<string>(currentStatus);
+  const isMountedCheckersRef = useRef(true);
+
+  useEffect(() => {
+    isMountedCheckersRef.current = true;
+    return () => {
+      isMountedCheckersRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const prev = prevObservedBoardRef.current;
+    const prevStatus = prevObservedStatusRef.current;
+    prevObservedBoardRef.current = currentBoard;
+    prevObservedStatusRef.current = currentStatus;
+
+    let addedIdx: number | null = null;
+    let addedCount = 0;
+    const removedIndices: number[] = [];
+
+    for (let i = 0; i < currentBoard.length; i += 1) {
+      if (prev[i] === EMPTY && currentBoard[i] !== EMPTY) {
+        addedIdx = i;
+        addedCount += 1;
+      } else if (prev[i] !== EMPTY && currentBoard[i] === EMPTY) {
+        removedIndices.push(i);
+      }
+    }
+
+    const wonNow = prevStatus !== "won" && currentStatus === "won";
+
+    // Full board reset
+    if (addedCount > 1 || removedIndices.length > 2) {
+      const rafId = window.requestAnimationFrame(() => {
+        if (!isMountedCheckersRef.current) return;
+        clearShockwave();
+        setCapturedPhantom(null);
+        setPromotedSquare(null);
+      });
+      return () => window.cancelAnimationFrame(rafId);
+    }
+
+    if (addedCount === 1 && addedIdx !== null) {
+      const movedPiece = currentBoard[addedIdx];
+      const mover = getPiecePlayer(movedPiece);
+      const r = Math.floor(addedIdx / 8);
+      const c = addedIdx % 8;
+      const visualR = isFlippedPerspective ? 7 - r : r;
+      const visualC = isFlippedPerspective ? 7 - c : c;
+
+      // Identify captured opponent piece (removed piece belonging to other player)
+      let capturedIdx: number | null = null;
+      let capturedPiece: Piece = EMPTY;
+      let fromWasKing = false;
+
+      for (const remIdx of removedIndices) {
+        const remPiece = prev[remIdx];
+        if (getPiecePlayer(remPiece) === mover) {
+          fromWasKing = isKing(remPiece);
+        } else {
+          capturedIdx = remIdx;
+          capturedPiece = remPiece;
+        }
+      }
+
+      const justPromoted = isKing(movedPiece) && !fromWasKing;
+      const wasCapture = capturedIdx !== null;
+
+      window.requestAnimationFrame(() => {
+        if (!isMountedCheckersRef.current) return;
+
+        triggerWave({
+          origins: [{ row: visualR, col: visualC }],
+          kickScale: wasCapture ? 1.35 : 0.9,
+        });
+
+        if (wasCapture && capturedIdx !== null) {
+          const capPlayer = getPiecePlayer(capturedPiece) ?? (mover === "orange" ? "blue" : "orange");
+          setCapturedPhantom({
+            idx: capturedIdx,
+            player: capPlayer,
+            wasKing: isKing(capturedPiece),
+            id: Date.now(),
+          });
+          if (captureTimerRef.current) clearTimeout(captureTimerRef.current);
+          captureTimerRef.current = setTimeout(() => {
+            if (isMountedCheckersRef.current) setCapturedPhantom(null);
+          }, 260);
+        }
+
+        if (justPromoted) {
+          setPromotedSquare(addedIdx);
+          if (promoTimerRef.current) clearTimeout(promoTimerRef.current);
+          promoTimerRef.current = setTimeout(() => {
+            if (isMountedCheckersRef.current) setPromotedSquare(null);
+          }, 680);
+        }
+
+        if (wonNow) {
+          haptics.win();
+        } else if (wasCapture || justPromoted) {
+          haptics.impact();
+        } else {
+          haptics.place();
+        }
+      });
+    } else if (wonNow) {
+      window.requestAnimationFrame(() => {
+        haptics.win();
+      });
+    }
+  }, [currentBoard, currentStatus, isFlippedPerspective, triggerWave, clearShockwave]);
 
   // Active state wrapper to pass to move generator
   const activeState: CheckersState = {
@@ -415,6 +580,9 @@ export default function CheckersGame({
   const startFreshMatch = useCallback(
     (startingRole?: PlatformPlayer) => {
       cancelBotRequest();
+      clearShockwave();
+      setCapturedPhantom(null);
+      setPromotedSquare(null);
       const starter = startingRole ?? consumeStartingPlayer("checkers");
       dispatch({ type: "RESET", startingPlayer: starter });
       setSelectedSquare(null);
@@ -423,7 +591,7 @@ export default function CheckersGame({
       onLifecycleChange?.("playing");
       onScoreUpdate?.(0);
     },
-    [cancelBotRequest, onLifecycleChange, onScoreUpdate]
+    [cancelBotRequest, clearShockwave, onLifecycleChange, onScoreUpdate]
   );
 
   // Mode Selection Handlers
@@ -469,13 +637,17 @@ export default function CheckersGame({
 
   const handleReturnToModes = useCallback(() => {
     cancelBotRequest();
+    clearShockwave();
+    setCapturedPhantom(null);
+    setPromotedSquare(null);
     online.leaveRoom();
     setSessionConfig({ mode: "1v1", difficulty: "medium" });
     setInModeSelection(true);
     setShowResultPopup(false);
     setIsPopupDismissed(false);
     onLifecycleChange?.("pre-game");
-  }, [cancelBotRequest, online, onLifecycleChange]);
+    onTurnChange?.(null);
+  }, [cancelBotRequest, clearShockwave, online, onLifecycleChange, onTurnChange]);
 
   // Connect platform pause/restart controller
   const startFreshMatchRef = useRef(startFreshMatch);
@@ -547,24 +719,32 @@ export default function CheckersGame({
   }
 
   return (
-    <div className="relative w-full h-full flex flex-col items-center justify-between max-w-xl mx-auto p-3 sm:p-4 select-none">
+    <div className="ck-game-root relative w-full h-full flex flex-col items-center justify-between max-w-xl mx-auto p-3 sm:p-4 select-none">
       {/* ─── Header Status & Captures Banner ──────────────────────────── */}
-      <header className="w-full flex items-center justify-between bg-white/80 backdrop-blur-md border border-[#eeece6] px-3.5 py-2.5 rounded-2xl shadow-sm mb-3">
-        {/* Blue Side Status */}
-        <div className="flex items-center gap-2">
-          <div
-            className={`w-3.5 h-3.5 rounded-full bg-[#2563eb] shadow-sm transition-transform ${
-              currentPlayer === "blue" ? "scale-125 ring-2 ring-blue-300" : "opacity-80"
-            }`}
-          />
+      <header className="w-full flex items-center justify-between gap-2 mb-2.5">
+        {/* Blue Side Status Pill */}
+        <div
+          className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            currentStatus === "in_progress" && currentPlayer === "blue"
+              ? "bg-[#eff6ff] border-[#93c5fd] scale-[1.03] shadow-xs opacity-100"
+              : "bg-white/85 border-[#e6e3dc] scale-[0.98] opacity-75"
+          }`}
+        >
+          <span className="w-3 h-3 rounded-full bg-[#2563eb] shrink-0" />
           <div className="flex flex-col">
-            <span className="text-xs font-semibold text-[#1a1917] leading-none">
+            <span className="text-xs font-semibold text-[#1c1917] leading-none">
               Blue {sessionConfig.mode === "vs-bot" ? "(Bot)" : ""}
             </span>
-            <span className="text-[10px] text-[#78746d] mt-0.5">
+            <span className="text-[10px] text-[#6b665f] mt-0.5 tabular-nums">
               Captured: {currentBlueCaptures}
             </span>
           </div>
+          {currentStatus === "in_progress" && currentPlayer === "blue" && (
+            <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+              <span className="animate-ping motion-reduce:animate-none absolute inline-flex h-full w-full rounded-full bg-[#2563eb] opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-[#2563eb]" />
+            </span>
+          )}
         </div>
 
         {/* Center Match Status */}
@@ -580,14 +760,14 @@ export default function CheckersGame({
             </span>
           )}
           {currentStatus === "in_progress" && !hasForcedJumps && currentActivePiece === null && (
-            <span className="text-xs font-medium text-[#78746d]">
-              {currentPlayer === "orange" ? "Orange's Turn" : "Blue's Turn"}
+            <span className="text-[11px] font-medium text-[#6b665f]">
+              {currentPlayer === "orange" ? "Orange Turn" : "Blue Turn"}
             </span>
           )}
           {/* Online 1-Minute Move Timer */}
           {isOnlineMode && currentStatus === "in_progress" && !online.isMatchPaused && online.turnSecondsRemaining !== null && (
             <div
-              className={`flex items-center gap-1 text-[11px] font-mono font-bold px-2 py-0.5 rounded-full border mt-1 shadow-sm transition-colors ${
+              className={`flex items-center gap-1 text-[11px] font-mono font-bold px-2 py-0.5 rounded-full border mt-0.5 shadow-2xs transition-colors ${
                 online.turnSecondsRemaining <= 10
                   ? "bg-red-50 text-red-600 border-red-200 animate-pulse"
                   : "bg-stone-50 text-stone-700 border-stone-200"
@@ -602,21 +782,29 @@ export default function CheckersGame({
           )}
         </div>
 
-        {/* Orange Side Status */}
-        <div className="flex items-center gap-2 text-right">
+        {/* Orange Side Status Pill */}
+        <div
+          className={`flex items-center gap-2 text-right px-3 py-1.5 rounded-xl border transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            currentStatus === "in_progress" && currentPlayer === "orange"
+              ? "bg-[#fff7ed] border-[#fdba74] scale-[1.03] shadow-xs opacity-100"
+              : "bg-white/85 border-[#e6e3dc] scale-[0.98] opacity-75"
+          }`}
+        >
+          {currentStatus === "in_progress" && currentPlayer === "orange" && (
+            <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+              <span className="animate-ping motion-reduce:animate-none absolute inline-flex h-full w-full rounded-full bg-[#e0530a] opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-[#e0530a]" />
+            </span>
+          )}
           <div className="flex flex-col items-end">
-            <span className="text-xs font-semibold text-[#1a1917] leading-none">
+            <span className="text-xs font-semibold text-[#1c1917] leading-none">
               Orange
             </span>
-            <span className="text-[10px] text-[#78746d] mt-0.5">
+            <span className="text-[10px] text-[#6b665f] mt-0.5 tabular-nums">
               Captured: {currentOrangeCaptures}
             </span>
           </div>
-          <div
-            className={`w-3.5 h-3.5 rounded-full bg-[#e0530a] shadow-sm transition-transform ${
-              currentPlayer === "orange" ? "scale-125 ring-2 ring-orange-300" : "opacity-80"
-            }`}
-          />
+          <span className="w-3 h-3 rounded-full bg-[#e0530a] shrink-0" />
         </div>
       </header>
 
@@ -631,22 +819,25 @@ export default function CheckersGame({
       <style>{`
         @keyframes checkersSlide {
           0% {
-            transform: translate(var(--slide-x), var(--slide-y)) scale(1.06);
+            transform: translate(var(--slide-x), var(--slide-y)) scale(1.08);
           }
           100% {
             transform: translate(0, 0) scale(1);
           }
         }
         .animate-checkers-slide {
-          animation: checkersSlide 280ms cubic-bezier(0.2, 0.8, 0.25, 1) forwards;
+          animation: checkersSlide 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
           will-change: transform;
         }
       `}</style>
 
       {/* ─── 8x8 Board Container ────────────────────────────────────────── */}
-      <main className="w-full flex-1 flex items-center justify-center p-1 sm:p-2">
-        <div className="w-full aspect-square max-w-[440px] bg-[#3a2f2d] p-2.5 sm:p-3 rounded-2xl sm:rounded-3xl shadow-xl border-4 border-[#2b2220]">
-          <div className="grid grid-cols-8 grid-rows-8 w-full h-full rounded-lg overflow-hidden border border-[#2b2220]">
+      <main className="w-full flex-1 min-h-0 flex items-center justify-center p-1 sm:p-2">
+        <div
+          className={`ck-board-frame ttt-board-frame relative aspect-square bg-white/95 p-2.5 sm:p-3 rounded-2xl sm:rounded-3xl border border-[#e6e3dc] overflow-hidden ${boardKickClass}`}
+          style={boardKickStyle}
+        >
+          <div className="relative z-[5] grid grid-cols-8 grid-rows-8 w-full h-full rounded-xl overflow-hidden border border-[#d6cec0]">
             {Array.from({ length: 64 }, (_, renderIndex) => {
               // Handle perspective flipping for Blue in online mode
               const rawRow = Math.floor(renderIndex / 8);
@@ -666,6 +857,10 @@ export default function CheckersGame({
               const isTargetJump = isTarget && validDestinations.find((m) => m.to === squareIndex)?.isJump;
               const isLastMoveSource = currentLastMove?.from === squareIndex;
               const isLastMoveDest = currentLastMove?.to === squareIndex;
+              const isNewlyPromoted = promotedSquare === squareIndex;
+              const isPhantomHere = capturedPhantom?.idx === squareIndex;
+
+              const fx = getCellEffects(rawRow, rawCol);
 
               const isMovablePiece =
                 !isInteractionLocked &&
@@ -703,16 +898,29 @@ export default function CheckersGame({
                   onClick={() => handleSquareClick(squareIndex)}
                   disabled={isInteractionLocked && !isTarget}
                   aria-label={`Square row ${r + 1} column ${c + 1}`}
-                  className={`relative flex items-center justify-center transition-colors ${
+                  className={`relative flex items-center justify-center transition-colors ${fx.motionClass} ${
                     isDarkSquare
                       ? isSelected
-                        ? "bg-[#6b472e]"
+                        ? "bg-[#7c583c]"
                         : isLastMoveSource || isLastMoveDest
-                        ? "bg-[#614532]"
-                        : "bg-[#543b2b]"
-                      : "bg-[#e8dec8]"
-                  } ${isTarget ? "cursor-pointer" : isMovablePiece ? "cursor-pointer" : "cursor-default"}`}
+                        ? "bg-[#6d4e37]"
+                        : "bg-[#5c402c]"
+                      : "bg-[#f3eee4]"
+                  } ${isTarget || isMovablePiece ? "cursor-pointer" : "cursor-default"}`}
+                  style={fx.motionStyle}
                 >
+                  {/* King promotion borderless golden radial shimmer */}
+                  {isNewlyPromoted && (
+                    <span
+                      className="checkers-crown-shimmer pointer-events-none absolute inset-0 z-20"
+                      style={{
+                        background:
+                          "radial-gradient(circle, rgba(251, 191, 36, 0.72) 0%, rgba(251, 191, 36, 0.18) 52%, transparent 78%)",
+                      }}
+                      aria-hidden="true"
+                    />
+                  )}
+
                   {/* Square Move Destination Indicator */}
                   {isTarget && (
                     <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-10">
@@ -726,31 +934,52 @@ export default function CheckersGame({
                     </div>
                   )}
 
+                  {/* Dissolving Captured Piece Phantom */}
+                  {isPhantomHere && capturedPhantom && (
+                    <div
+                      key={`captured-${capturedPhantom.id}`}
+                      className={`checkers-capture-dissolve pointer-events-none absolute w-[80%] h-[80%] rounded-full flex items-center justify-center z-20 ${
+                        capturedPhantom.player === "orange"
+                          ? "bg-gradient-to-b from-[#ff6b2b] to-[#c23e00] border-2 border-[#ff8c57]"
+                          : "bg-gradient-to-b from-[#3b82f6] to-[#1d4ed8] border-2 border-[#60a5fa]"
+                      }`}
+                      aria-hidden="true"
+                    >
+                      {capturedPhantom.wasKing && (
+                        <CrownIcon className="w-3.5 h-3.5 text-amber-200" />
+                      )}
+                    </div>
+                  )}
+
                   {/* Piece Representation */}
                   {piece !== EMPTY && (
                     <div
                       key={isCurrentlySliding ? `sliding-${animatingMove?.id}` : undefined}
                       style={slideStyle}
-                      className={`relative w-[82%] h-[82%] rounded-full flex items-center justify-center shadow-md ${
+                      className={`relative w-[82%] h-[82%] rounded-full flex items-center justify-center shadow-[0_3px_6px_rgba(0,0,0,0.28),inset_0_1px_1px_rgba(255,255,255,0.35)] ${
                         isCurrentlySliding
-                          ? "animate-checkers-slide z-30 shadow-2xl"
-                          : "transition-transform duration-150"
+                          ? "animate-checkers-slide z-30"
+                          : "transition-transform duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)]"
                       } ${
                         piecePlayer === "orange"
                           ? "bg-gradient-to-b from-[#ff6b2b] to-[#c23e00] text-amber-100 border-2 border-[#ff8c57]"
                           : "bg-gradient-to-b from-[#3b82f6] to-[#1d4ed8] text-blue-100 border-2 border-[#60a5fa]"
                       } ${
                         isSelected
-                          ? "scale-110 ring-4 ring-amber-400 z-20 shadow-xl"
+                          ? "scale-[1.08] -translate-y-0.5 ring-4 ring-amber-400 z-20"
                           : isMovablePiece
-                          ? "hover:scale-105 active:scale-95 ring-2 ring-white/60"
+                          ? "hover:scale-105 active:scale-95 ring-2 ring-white/55"
                           : ""
                       }`}
                     >
-                      {/* Inner Circular Grooves for Realistic Checker Token */}
-                      <div className="w-[66%] h-[66%] rounded-full border border-white/30 flex items-center justify-center pointer-events-none">
+                      {/* Inner Concentric Grooves for Tactile Checker Token */}
+                      <div className="w-[66%] h-[66%] rounded-full border border-white/35 shadow-[inset_0_1px_2px_rgba(0,0,0,0.18)] flex items-center justify-center pointer-events-none">
                         {isPieceKing && (
-                          <CrownIcon className="w-4 h-4 sm:w-5 sm:h-5 text-amber-200 drop-shadow" />
+                          <CrownIcon
+                            className={`w-4 h-4 sm:w-5 sm:h-5 text-amber-200 drop-shadow ${
+                              isNewlyPromoted ? "checkers-crown-drop" : ""
+                            }`}
+                          />
                         )}
                       </div>
                     </div>
@@ -763,14 +992,15 @@ export default function CheckersGame({
       </main>
 
       {/* ─── Footer Controls ───────────────────────────────────────────── */}
-      <footer className="w-full flex items-center justify-between text-xs text-[#78746d] mt-2 px-2">
-        <button
+      <footer className="w-full flex items-center justify-between text-xs text-[#6b665f] mt-1.5 px-2">
+        <TactileSurface
+          as="button"
           type="button"
           onClick={handleReturnToModes}
-          className="px-3 py-1.5 rounded-xl bg-white/70 hover:bg-white text-[#1a1917] font-medium border border-[#eeece6] transition-colors shadow-sm"
+          className="tactile-btn px-3 py-1.5 rounded-xl bg-white/85 hover:bg-white text-[#1c1917] font-medium border border-[#e6e3dc]"
         >
-          Modes
-        </button>
+          <span className="relative z-10">Modes</span>
+        </TactileSurface>
 
         <span className="text-[11px] font-medium">
           {sessionConfig.mode === "1v1"
@@ -780,13 +1010,14 @@ export default function CheckersGame({
             : `Online (${online.myRole ?? "Spectating"})`}
         </span>
 
-        <button
+        <TactileSurface
+          as="button"
           type="button"
           onClick={() => startFreshMatch()}
-          className="px-3 py-1.5 rounded-xl bg-white/70 hover:bg-white text-[#1a1917] font-medium border border-[#eeece6] transition-colors shadow-sm"
+          className="tactile-btn px-3 py-1.5 rounded-xl bg-white/85 hover:bg-white text-[#1c1917] font-medium border border-[#e6e3dc]"
         >
-          Reset
-        </button>
+          <span className="relative z-10">Reset</span>
+        </TactileSurface>
       </footer>
 
       {/* ─── Result Popup ──────────────────────────────────────────────── */}

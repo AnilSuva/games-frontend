@@ -8,6 +8,8 @@ import {
   nextSpinTickNumber,
 } from "../logic/boundaryCrossings";
 import { soundManager } from "@/platform/audio";
+import { haptics } from "@/platform/haptics/haptics";
+import { pointOnCircle } from "../logic/wheelGeometry";
 import type { Participant, WheelSegment } from "../types";
 
 interface WheelDisplayProps {
@@ -32,6 +34,7 @@ export function WheelDisplay({
   onSpinEnd,
 }: WheelDisplayProps) {
   const wheelRef = useRef<SVGSVGElement>(null);
+  const pointerRef = useRef<HTMLDivElement>(null);
   const visualRotation = useRef(0);
   // Stable ref so the RAF loop always calls the current handler without
   // needing onSpinEnd in the animation effect's dependency array.
@@ -44,11 +47,15 @@ export function WheelDisplay({
 
   useEffect(() => {
     const wheel = wheelRef.current;
+    const pointer = pointerRef.current;
     if (!wheel) return;
 
     if (!isSpinning) {
       visualRotation.current = rotation;
       wheel.style.transform = `rotate(${rotation}deg)`;
+      if (pointer) {
+        pointer.style.transform = "translateX(-50%) rotate(0deg)";
+      }
       return;
     }
 
@@ -65,6 +72,8 @@ export function WheelDisplay({
     let previousRotation = startRotation;
     let nextTickNumber = 1;
     let animationCompleted = false;
+    let flapperAngle = 0;
+    let lastHapticMs = -Infinity;
 
     let lastTime: number | null = null;
 
@@ -91,6 +100,21 @@ export function WheelDisplay({
         soundManager.playSpinTick(nextTickNumber, timeOffsetSec);
         nextTickNumber = nextSpinTickNumber(nextTickNumber);
       }
+
+      if (crossings > 0 && !reducedMotion) {
+        flapperAngle = -Math.min(26, 15 + crossings * 3.5);
+        if (time - lastHapticMs >= 45) {
+          haptics.tap();
+          lastHapticMs = time;
+        }
+      } else {
+        flapperAngle *= Math.pow(0.0005, frameDeltaSec);
+        if (Math.abs(flapperAngle) < 0.25) flapperAngle = 0;
+      }
+
+      if (pointer) {
+        pointer.style.transform = `translateX(-50%) rotate(${reducedMotion ? 0 : flapperAngle.toFixed(2)}deg)`;
+      }
       previousRotation = currentRotation;
 
       if (progress < 1) {
@@ -99,6 +123,9 @@ export function WheelDisplay({
         animationCompleted = true;
         visualRotation.current = rotation;
         wheel.style.willChange = "auto";
+        if (pointer) {
+          pointer.style.transform = "translateX(-50%) rotate(0deg)";
+        }
         onSpinEndRef.current("transform");
       }
     };
@@ -108,6 +135,9 @@ export function WheelDisplay({
       window.cancelAnimationFrame(frame);
       if (!animationCompleted) soundManager.stopSpinTicks();
       wheel.style.willChange = "auto";
+      if (pointer) {
+        pointer.style.transform = "translateX(-50%) rotate(0deg)";
+      }
     };
   }, [isSpinning, participants.length, rotation, spinDuration]);
 
@@ -121,29 +151,54 @@ export function WheelDisplay({
 
   return (
     <div className="relative aspect-square w-[min(94vw,calc(100dvh-12rem),760px)] max-w-full">
-      {/* Top pointer indicator */}
+      {/* Top pointer flapper indicator with mechanical pivot deflection */}
       <div
-        className="absolute left-1/2 top-0 z-20 h-0 w-0 -translate-x-1/2 -translate-y-1 border-x-[14px] border-t-[26px] border-x-transparent border-t-[#1c1917] drop-shadow-sm"
+        ref={pointerRef}
+        className="pointer-events-none absolute left-1/2 -top-2 z-20 origin-[50%_7px]"
+        style={{ transform: "translateX(-50%) rotate(0deg)" }}
         aria-hidden="true"
-      />
+      >
+        <svg width="30" height="36" viewBox="0 0 30 36" className="drop-shadow-md">
+          <path
+            d="M 5 6 Q 15 0 25 6 L 15 34 Z"
+            fill="#1c1917"
+            stroke="#ffffff"
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+          <circle cx="15" cy="9" r="3.5" fill="#f7f6f2" />
+        </svg>
+      </div>
 
       <button
         type="button"
-        onClick={onSpin}
+        onClick={() => {
+          haptics.tap();
+          onSpin();
+        }}
         disabled={participants.length === 0 || isSpinning}
         aria-label={buttonAriaLabel}
-        className="block w-full rounded-full disabled:cursor-not-allowed focus-visible:outline-offset-4"
+        className="block w-full rounded-full disabled:cursor-not-allowed focus-visible:outline-offset-4 cursor-pointer"
       >
         <svg
           viewBox="0 0 500 500"
           ref={wheelRef}
           role="img"
           aria-label={`Wheel with ${participants.length} participant segments`}
-          className="spin-wheel-svg block h-auto w-full overflow-visible rounded-full border-[6px] border-white bg-[#e8e4dc] shadow-[0_8px_24px_rgba(28,25,23,0.10)]"
+          className="spin-wheel-svg block h-auto w-full overflow-visible rounded-full border-[6px] border-white bg-[#e8e4dc] shadow-[0_10px_28px_rgba(28,25,23,0.14)]"
           style={{
             transform: "rotate(0deg)",
           }}
         >
+          {/* Outer tactile bezel track */}
+          <circle
+            cx="250"
+            cy="250"
+            r="242"
+            fill="none"
+            stroke="#d2cecd"
+            strokeWidth="2"
+          />
 {participants.length === 0 ? (
                 <g>
                   <circle cx="250" cy="250" r="240" fill="#eeece6" />
@@ -222,6 +277,23 @@ export function WheelDisplay({
               </g>
             ))
           )}
+          {/* Crisp metallic boundary pegs along bezel rim */}
+          {participants.length >= 2 &&
+            Array.from({ length: participants.length }).map((_, pegIndex) => {
+              const pegAngle = (pegIndex * 360) / participants.length - 90;
+              const peg = pointOnCircle(235, pegAngle, SPIN_WHEEL_CONFIG.centerCoord);
+              return (
+                <circle
+                  key={`peg-${pegIndex}`}
+                  cx={peg.x}
+                  cy={peg.y}
+                  r="4"
+                  fill="#ffffff"
+                  stroke="#1c1917"
+                  strokeWidth="1.8"
+                />
+              );
+            })}
           {/* Wheel center hub */}
           <circle
             cx="250"

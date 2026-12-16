@@ -30,6 +30,8 @@ import type {
   PlayerSimState,
 } from "../logic/types";
 import { dodgeAudio } from "./audio";
+import { haptics } from "@/platform/haptics/haptics";
+import { ArcadeJuiceController } from "@/games/arcade/common/arcadeJuice";
 
 export interface DodgeArenaCallbacks {
   onScoreUpdate?: (score: number) => void;
@@ -108,33 +110,8 @@ export class DodgeArenaScene extends Phaser.Scene {
   private touchControlsGraphics!: Phaser.GameObjects.Graphics;
 
   // Visual Effects state
-  private playerTrails: {
-    orange: Array<{ x: number; y: number; alpha: number }>;
-    blue: Array<{ x: number; y: number; alpha: number }>;
-  } = { orange: [], blue: [] };
-  private trailSpawnTimer = 0;
-
-  private particles: Array<{
-    x: number;
-    y: number;
-    vx: number;
-    vy: number;
-    color: number;
-    radius: number;
-    alpha: number;
-    maxLife: number;
-    currentLife: number;
-  }> = [];
-
-  private shockwaves: Array<{
-    x: number;
-    y: number;
-    currentRadius: number;
-    maxRadius: number;
-    color: number;
-    alpha: number;
-    lineWidth: number;
-  }> = [];
+  private juice: ArcadeJuiceController | null = null;
+  private prevBouncerVels = new Map<string, { vx: number; vy: number }>();
 
   private damageFlashTimers: { orange: number; blue: number } = { orange: 0, blue: 0 };
   private waveBanner: { wave: number; timer: number; duration: number } | null = null;
@@ -191,9 +168,7 @@ export class DodgeArenaScene extends Phaser.Scene {
     this.inputSequence = 0;
     this.lastSentInput = { dx: 0, dy: 0 };
     this.lastInputSendTime = 0;
-    this.particles = [];
-    this.shockwaves = [];
-    this.playerTrails = { orange: [], blue: [] };
+    this.prevBouncerVels.clear();
     this.damageFlashTimers = { orange: 0, blue: 0 };
     this.waveBanner = null;
   }
@@ -205,6 +180,10 @@ export class DodgeArenaScene extends Phaser.Scene {
     this.playerGraphics = this.add.graphics().setDepth(20);
     this.fxGraphics = this.add.graphics().setDepth(25);
     this.touchControlsGraphics = this.add.graphics().setDepth(30);
+    this.juice = new ArcadeJuiceController(this, {
+      trailDepth: 19,
+      sparkDepth: 25,
+    });
 
     // Wave announcement banner text
     this.waveText = this.add
@@ -289,9 +268,8 @@ export class DodgeArenaScene extends Phaser.Scene {
     this.orangeTouchOrigin = null;
     this.blueTouchOrigin = null;
     this.isPointerDown = false;
-    this.particles = [];
-    this.shockwaves = [];
-    this.playerTrails = { orange: [], blue: [] };
+    this.prevBouncerVels.clear();
+    this.juice?.reset();
     this.damageFlashTimers = { orange: 0, blue: 0 };
     this.waveBanner = null;
     this.waveText?.setVisible(false);
@@ -374,11 +352,12 @@ export class DodgeArenaScene extends Phaser.Scene {
     // 4. Step pure simulation
     const events = this.simulation.step(dt, finalOrangeInput, finalBlueInput);
 
-    // 5. Handle Simulation Events (Audio & Callbacks)
+    // 5. Handle Simulation Events (Audio, Cosmetic FX & Callbacks)
     for (const ev of events) {
       if (ev.type === "player_hit") {
         dodgeAudio.playHit();
-        this.cameras.main.shake(160, 0.008);
+        haptics.impact();
+        this.juice?.microShake(3.8, 150);
         const playerRole = ev.data.player as DodgePlayerColor;
         this.damageFlashTimers[playerRole] = 0.18;
         const hitPlayer = this.simulation.state.players[playerRole];
@@ -391,8 +370,10 @@ export class DodgeArenaScene extends Phaser.Scene {
         });
       } else if (ev.type === "player_eliminated") {
         dodgeAudio.playEliminated();
-        this.cameras.main.shake(300, 0.015);
+        haptics.error();
+        this.juice?.microShake(5.5, 190);
         const playerRole = ev.data.player as DodgePlayerColor;
+        this.juice?.clearTrail(playerRole === "orange" ? "da-orange" : "da-blue");
         const elimPlayer = this.simulation.state.players[playerRole];
         if (elimPlayer) {
           this.spawnEliminationEffects(elimPlayer.x, elimPlayer.y, playerRole);
@@ -401,6 +382,49 @@ export class DodgeArenaScene extends Phaser.Scene {
         dodgeAudio.playWarning();
       } else if (ev.type === "hazard_activated") {
         dodgeAudio.playImpact();
+        const hazard = ev.data.hazard as import("../logic/types").Hazard | undefined;
+        if (hazard?.type === "sweeping-laser") {
+          const segs = getLaserSegments(hazard);
+          for (const seg of segs) {
+            this.juice?.spawnSparks(seg.x1, seg.y1, COLOR_HAZARD_ACTIVE, 5, {
+              minSpeed: 55,
+              maxSpeed: 140,
+              lifeMs: 240,
+              shape: "spark",
+            });
+            this.juice?.spawnSparks(seg.x2, seg.y2, 0xffffff, 5, {
+              minSpeed: 55,
+              maxSpeed: 140,
+              lifeMs: 240,
+              shape: "spark",
+            });
+          }
+          this.juice?.microShake(2.2, 85);
+        } else if (hazard?.type === "falling-strike") {
+          this.juice?.spawnSparks(hazard.x, hazard.y, COLOR_HAZARD_ACTIVE, 14, {
+            minSpeed: 90,
+            maxSpeed: 220,
+            lifeMs: 320,
+            shape: "shard",
+          });
+          this.juice?.spawnSparks(hazard.x, hazard.y, 0xfef08a, 8, {
+            minSpeed: 70,
+            maxSpeed: 165,
+            lifeMs: 250,
+            shape: "spark",
+          });
+          this.juice?.microShake(2.8, 95);
+        } else if (hazard?.type === "bouncing-hazard") {
+          const moveAngle = Math.atan2(hazard.vy, hazard.vx);
+          this.juice?.spawnSparks(hazard.x, hazard.y, 0xfbbf24, 9, {
+            angleRad: moveAngle,
+            spreadRad: Math.PI * 0.65,
+            minSpeed: 65,
+            maxSpeed: 160,
+            lifeMs: 260,
+            shape: "spark",
+          });
+        }
       } else if (ev.type === "wave_advanced") {
         const wave = ev.data.wave as number;
         this.waveBanner = { wave, timer: 1.4, duration: 1.4 };
@@ -408,47 +432,52 @@ export class DodgeArenaScene extends Phaser.Scene {
       } else if (ev.type === "game_over") {
         const winner = ev.data.winner as DodgePlayerColor | "draw";
         if (winner === "draw") {
+          haptics.error();
           dodgeAudio.playDefeat();
         } else if (this.mode === "online") {
           if (winner === this.localPlayerRole) {
+            haptics.win();
             dodgeAudio.playVictory();
           } else {
+            haptics.error();
             dodgeAudio.playDefeat();
           }
         } else if (this.mode === "bot") {
           if (winner === "orange") {
+            haptics.win();
             dodgeAudio.playVictory();
           } else {
+            haptics.error();
             dodgeAudio.playDefeat();
           }
         } else {
+          haptics.win();
           dodgeAudio.playVictory();
         }
         this.callbacks.onGameOver?.(winner);
       }
     }
 
-    // 6. Update Visual Effects & Particles
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
-      p.currentLife -= dt;
-      if (p.currentLife <= 0) {
-        this.particles.splice(i, 1);
-        continue;
+    // 6. Update Visual Effects, Bouncer Wall-Bounce Sparks & Player Trails
+    const activeBouncerIds = new Set<string>();
+    for (const h of this.simulation.state.hazards) {
+      if (h.type === "bouncing-hazard" && h.phase === "active") {
+        activeBouncerIds.add(h.id);
+        const prev = this.prevBouncerVels.get(h.id);
+        if (prev && (prev.vx * h.vx < 0 || prev.vy * h.vy < 0)) {
+          this.juice?.spawnSparks(h.x, h.y, 0xfef08a, 8, {
+            minSpeed: 55,
+            maxSpeed: 145,
+            lifeMs: 240,
+            shape: "spark",
+          });
+        }
+        this.prevBouncerVels.set(h.id, { vx: h.vx, vy: h.vy });
       }
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.vx *= 0.95;
-      p.vy *= 0.95;
-      p.alpha = Math.max(0, p.currentLife / p.maxLife);
     }
-
-    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
-      const sw = this.shockwaves[i];
-      sw.currentRadius += (sw.maxRadius - sw.currentRadius) * (dt * 12);
-      sw.alpha -= dt * 2.5;
-      if (sw.alpha <= 0 || sw.currentRadius >= sw.maxRadius - 1) {
-        this.shockwaves.splice(i, 1);
+    for (const id of Array.from(this.prevBouncerVels.keys())) {
+      if (!activeBouncerIds.has(id)) {
+        this.prevBouncerVels.delete(id);
       }
     }
 
@@ -459,34 +488,14 @@ export class DodgeArenaScene extends Phaser.Scene {
       this.damageFlashTimers.blue -= dt;
     }
 
-    this.trailSpawnTimer += dt;
-    if (this.trailSpawnTimer >= 0.04) {
-      this.trailSpawnTimer = 0;
-      const o = this.simulation.state.players.orange;
-      if (o.isAlive && Math.hypot(o.vx, o.vy) > 20) {
-        this.playerTrails.orange.push({ x: o.x, y: o.y, alpha: 0.4 });
-        if (this.playerTrails.orange.length > 5) {
-          this.playerTrails.orange.shift();
-        }
-      }
-      const b = this.simulation.state.players.blue;
-      if (b.isAlive && Math.hypot(b.vx, b.vy) > 20) {
-        this.playerTrails.blue.push({ x: b.x, y: b.y, alpha: 0.4 });
-        if (this.playerTrails.blue.length > 5) {
-          this.playerTrails.blue.shift();
-        }
-      }
+    const orangePlayer = this.simulation.state.players.orange;
+    if (orangePlayer.isAlive && Math.hypot(orangePlayer.vx, orangePlayer.vy) > 20) {
+      this.juice?.updateTrail("da-orange", orangePlayer.x, orangePlayer.y, COLOR_ORANGE, 9, PLAYER_RADIUS * 0.72, 220);
     }
-
-    for (const trail of this.playerTrails.orange) {
-      trail.alpha -= dt * 2.5;
+    const bluePlayer = this.simulation.state.players.blue;
+    if (bluePlayer.isAlive && Math.hypot(bluePlayer.vx, bluePlayer.vy) > 20) {
+      this.juice?.updateTrail("da-blue", bluePlayer.x, bluePlayer.y, COLOR_BLUE, 9, PLAYER_RADIUS * 0.72, 220);
     }
-    this.playerTrails.orange = this.playerTrails.orange.filter((t) => t.alpha > 0);
-
-    for (const trail of this.playerTrails.blue) {
-      trail.alpha -= dt * 2.5;
-    }
-    this.playerTrails.blue = this.playerTrails.blue.filter((t) => t.alpha > 0);
 
     if (this.waveBanner) {
       this.waveBanner.timer -= dt;
@@ -507,6 +516,7 @@ export class DodgeArenaScene extends Phaser.Scene {
     this.drawPlayers();
     this.drawFX();
     this.drawTouchControls();
+    this.juice?.update(_time, delta);
   }
 
   public applyRemoteInput(
@@ -823,82 +833,47 @@ export class DodgeArenaScene extends Phaser.Scene {
       }
     }
     this.resetAllLocalInputs();
+    this.prevBouncerVels.clear();
+    this.juice?.destroy();
+    this.juice = null;
   }
 
   private spawnHitEffects(x: number, y: number, role: DodgePlayerColor): void {
     const color = role === "orange" ? COLOR_ORANGE : COLOR_BLUE;
-    for (let i = 0; i < 10; i++) {
-      const angle = (Math.PI * 2 * i) / 10 + (Math.random() - 0.5) * 0.5;
-      const speed = 70 + Math.random() * 90;
-      this.particles.push({
-        x,
-        y,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
-        color: i % 2 === 0 ? color : 0xffffff,
-        radius: 2 + Math.random() * 2,
-        alpha: 1,
-        maxLife: 0.35,
-        currentLife: 0.35,
-      });
-    }
-
-    this.shockwaves.push({
-      x,
-      y,
-      currentRadius: PLAYER_RADIUS,
-      maxRadius: PLAYER_RADIUS + 22,
-      color: 0xffffff,
-      alpha: 0.9,
-      lineWidth: 2.5,
+    this.juice?.spawnSparks(x, y, color, 8, {
+      minSpeed: 75,
+      maxSpeed: 175,
+      lifeMs: 320,
+      shape: "shard",
+    });
+    this.juice?.spawnSparks(x, y, 0xffffff, 5, {
+      minSpeed: 80,
+      maxSpeed: 165,
+      lifeMs: 260,
+      shape: "spark",
     });
   }
 
   private spawnEliminationEffects(x: number, y: number, role: DodgePlayerColor): void {
     const color = role === "orange" ? COLOR_ORANGE : COLOR_BLUE;
-    for (let i = 0; i < 24; i++) {
-      const angle = (Math.PI * 2 * i) / 24 + (Math.random() - 0.5) * 0.4;
-      const speed = 80 + Math.random() * 160;
-      this.particles.push({
-        x,
-        y,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
-        color: i % 2 === 0 ? color : 0xffffff,
-        radius: 2.5 + Math.random() * 2.5,
-        alpha: 1,
-        maxLife: 0.65,
-        currentLife: 0.65,
-      });
-    }
-
-    this.shockwaves.push({
-      x,
-      y,
-      currentRadius: PLAYER_RADIUS,
-      maxRadius: PLAYER_RADIUS + 48,
-      color,
-      alpha: 1.0,
-      lineWidth: 3.5,
+    this.juice?.spawnSparks(x, y, color, 16, {
+      minSpeed: 90,
+      maxSpeed: 245,
+      lifeMs: 560,
+      shape: "shard",
+    });
+    this.juice?.spawnSparks(x, y, 0xffffff, 10, {
+      minSpeed: 85,
+      maxSpeed: 220,
+      lifeMs: 420,
+      shape: "spark",
     });
   }
 
   private drawFX(): void {
     this.fxGraphics.clear();
 
-    // 1. Draw Hit & Elimination Shockwaves
-    for (const sw of this.shockwaves) {
-      this.fxGraphics.lineStyle(sw.lineWidth, sw.color, sw.alpha);
-      this.fxGraphics.strokeCircle(sw.x, sw.y, sw.currentRadius);
-    }
-
-    // 2. Draw Spark & Burst Particles
-    for (const p of this.particles) {
-      this.fxGraphics.fillStyle(p.color, p.alpha);
-      this.fxGraphics.fillCircle(p.x, p.y, p.radius);
-    }
-
-    // 3. Draw In-Arena Wave Announcement Pill Banner
+    // Draw In-Arena Wave Announcement Pill Banner
     if (this.waveBanner) {
       const alpha = Math.sin((this.waveBanner.timer / this.waveBanner.duration) * Math.PI);
       const bannerW = 210;
@@ -1049,10 +1024,19 @@ export class DodgeArenaScene extends Phaser.Scene {
       this.hazardGraphics.fillStyle(COLOR_HAZARD_ACTIVE, alpha * 0.85);
       this.hazardGraphics.fillCircle(h.x, h.y, h.radius);
 
-      // Expanding Shockwave Ring
-      const currentRadius = h.radius + progress * 28;
-      this.hazardGraphics.lineStyle(4, 0xffffff, alpha);
-      this.hazardGraphics.strokeCircle(h.x, h.y, currentRadius);
+      // Sharp radiating geometric blast rays (without expanding circular ring borders)
+      const rayInner = h.radius * 0.5;
+      const rayOuter = h.radius * (0.95 + progress * 0.35);
+      this.hazardGraphics.lineStyle(2.5, 0xfef08a, alpha * 0.9);
+      for (let i = 0; i < 8; i++) {
+        const rayAngle = (Math.PI * 2 * i) / 8 + progress * 0.3;
+        this.hazardGraphics.lineBetween(
+          h.x + Math.cos(rayAngle) * rayInner,
+          h.y + Math.sin(rayAngle) * rayInner,
+          h.x + Math.cos(rayAngle) * rayOuter,
+          h.y + Math.sin(rayAngle) * rayOuter
+        );
+      }
 
       // Bright Core
       this.hazardGraphics.fillStyle(0xffffff, alpha);
@@ -1243,21 +1227,7 @@ export class DodgeArenaScene extends Phaser.Scene {
   private drawPlayers(): void {
     this.playerGraphics.clear();
 
-    // 1. Draw Player Movement Trails (Behind player bodies)
-    for (const pt of this.playerTrails.orange) {
-      this.playerGraphics.fillStyle(COLOR_ORANGE, pt.alpha * 0.35);
-      this.playerGraphics.fillCircle(pt.x, pt.y, PLAYER_RADIUS * 0.75);
-      this.playerGraphics.fillStyle(0xffffff, pt.alpha * 0.2);
-      this.playerGraphics.fillCircle(pt.x, pt.y, PLAYER_RADIUS * 0.35);
-    }
-    for (const pt of this.playerTrails.blue) {
-      this.playerGraphics.fillStyle(COLOR_BLUE, pt.alpha * 0.35);
-      this.playerGraphics.fillCircle(pt.x, pt.y, PLAYER_RADIUS * 0.75);
-      this.playerGraphics.fillStyle(0xffffff, pt.alpha * 0.2);
-      this.playerGraphics.fillCircle(pt.x, pt.y, PLAYER_RADIUS * 0.35);
-    }
-
-    // 2. Draw Player Characters
+    // Render Player Characters (movement trails handled smoothly by ArcadeJuiceController at depth 19)
     this.renderPlayer(this.simulation.state.players.orange);
     this.renderPlayer(this.simulation.state.players.blue);
   }

@@ -49,7 +49,7 @@ export function RaceStats({
           <span className="text-[10px] text-slate-400 uppercase tracking-wider">
             Speed
           </span>
-          <span className="text-sm sm:text-base font-black text-white leading-none">
+          <span className="text-sm sm:text-base font-black text-white leading-none tabular-nums">
             {myStats.wpm}{" "}
             <span className="text-[10px] font-normal text-slate-400">WPM</span>
           </span>
@@ -77,7 +77,7 @@ export function RaceStats({
           <span className="text-[10px] text-slate-400 uppercase tracking-wider">
             Accuracy
           </span>
-          <span className="text-sm sm:text-base font-black text-emerald-400 leading-none">
+          <span className="text-sm sm:text-base font-black text-emerald-400 leading-none tabular-nums">
             {myStats.accuracy}
             <span className="text-[10px] font-normal text-slate-400">%</span>
           </span>
@@ -104,7 +104,7 @@ export function RaceStats({
           <span className="text-[10px] text-slate-400 uppercase tracking-wider">
             Words
           </span>
-          <span className="text-sm sm:text-base font-black text-white leading-none">
+          <span className="text-sm sm:text-base font-black text-white leading-none tabular-nums">
             {completedWords}
             <span className="text-[10px] font-normal text-slate-400">
               /{totalWords}
@@ -118,7 +118,7 @@ export function RaceStats({
         <span className="text-[10px] text-slate-400 uppercase tracking-wider">
           Rival Speed
         </span>
-        <span className="text-xs sm:text-sm font-bold text-slate-300 leading-none">
+        <span className="text-xs sm:text-sm font-bold text-slate-300 leading-none tabular-nums">
           {opponentStats.wpm} WPM • {Math.round(opponentStats.progress * 100)}%
         </span>
       </div>

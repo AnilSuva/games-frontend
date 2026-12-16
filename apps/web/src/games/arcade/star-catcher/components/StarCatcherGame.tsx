@@ -5,7 +5,9 @@ import type { GameHostProps, IGameController } from "@/games/common/types";
 import { GameModeSelector, type GameModeOption } from "@/components/game-ui/GameModeSelector";
 import { GameResultPopup } from "@/components/game-ui/GameResultPopup";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
+import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 import { soundManager } from "@/platform/audio";
+import { haptics } from "@/platform/haptics/haptics";
 import { createResultSoundGuard } from "@/games/common/resultSound";
 import { useOnlineStarCatcher } from "@/platform/multiplayer/useOnlineStarCatcher";
 import { GAME_WIDTH, GAME_HEIGHT, WINNING_SCORE } from "../config/constants";
@@ -81,6 +83,7 @@ export default function StarCatcherGame({
   onScoreUpdate,
   onReady,
   onLifecycleChange,
+  onTurnChange,
 }: GameHostProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const phaserGameRef = useRef<Phaser.Game | null>(null);
@@ -134,7 +137,11 @@ export default function StarCatcherGame({
 
   useEffect(() => {
     onLifecycleChange?.("pre-game");
-  }, [onLifecycleChange]);
+    onTurnChange?.(null);
+    return () => {
+      onTurnChange?.(null);
+    };
+  }, [onLifecycleChange, onTurnChange]);
 
   const clearCountdownTimers = useCallback(() => {
     countdownTimerRef.current.forEach((t) => clearTimeout(t));
@@ -906,14 +913,18 @@ export default function StarCatcherGame({
               </span>
             </div>
 
-            <button
+            <TactileSurface
+              as="button"
               type="button"
-              onClick={handleBackToModeSelect}
+              onClick={() => {
+                haptics.tap();
+                handleBackToModeSelect();
+              }}
               className="pointer-events-auto px-2.5 py-1 rounded-full bg-slate-800/90 hover:bg-slate-700 active:bg-slate-600 border border-slate-600/80 text-[10px] font-semibold text-slate-300 hover:text-white shadow-xs transition active:scale-95 cursor-pointer backdrop-blur-md"
               aria-label="Change Mode"
             >
               Mode
-            </button>
+            </TactileSurface>
           </div>
         </div>
 

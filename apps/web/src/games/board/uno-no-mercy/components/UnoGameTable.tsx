@@ -1,6 +1,6 @@
 "use client";
 
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { soundManager } from "@/platform/audio";
 import type {
   OnlineUnoNoMercyState,
@@ -19,6 +19,9 @@ import { UnoCard } from "./UnoCard";
 import { UnoResultModal } from "./UnoResultModal";
 import { UnoTableSeat } from "./UnoTableSeat";
 import { UnoTurnTimer } from "./UnoTurnTimer";
+import { TactileSurface, TapRippleLayer } from "@/components/game-ui/tactile/TactileSurface";
+import { useTapRipple } from "@/components/game-ui/tactile/useTapRipple";
+import { haptics } from "@/platform/haptics/haptics";
 
 interface UnoGameTableProps {
   gameState: OnlineUnoNoMercyState;
@@ -80,6 +83,15 @@ const COLOR_BADGE: Record<
   },
 };
 
+const HIGH_IMPACT_KINDS = new Set([
+  "draw4",
+  "wild_reverse_draw4",
+  "wild_draw6",
+  "wild_draw10",
+  "discard_all",
+  "skip_everyone",
+]);
+
 const WILD_COLORS: { color: UnoCardColor; label: string; cls: string }[] = [
   { color: "red", label: "Red", cls: "bg-[#dc2626] hover:bg-red-700 text-white" },
   { color: "yellow", label: "Yellow", cls: "bg-[#eab308] hover:bg-yellow-500 text-stone-950" },
@@ -121,17 +133,47 @@ export function UnoGameTable({
   const [dirFlipKey, setDirFlipKey] = useState(0);
   const [stackShakeKey, setStackShakeKey] = useState(0);
   const [recentDrawnIds, setRecentDrawnIds] = useState<Set<string>>(new Set());
-  const [zeroRippleDir, setZeroRippleDir] = useState<1 | -1 | null>(null);
   const [swapPulseIds, setSwapPulseIds] = useState<Set<string>>(new Set());
   const [drawFlightPlayerId, setDrawFlightPlayerId] = useState<string | null>(null);
   const [drawFeedback, setDrawFeedback] = useState<string | null>(null);
+  const [tableImpactSeq, setTableImpactSeq] = useState<number>(0);
 
+  const drawPileRipple = useTapRipple();
+  const nextFeltSeqRef = useRef<number>(0);
+  const impactTimerRef = useRef<number | null>(null);
+  const prevMeStatusRef = useRef<string | undefined>(undefined);
   const prevRouletteEventIdRef = useRef<number>(0);
   const prevTopDiscardRef = useRef<string>(`${gameState.topDiscard.id}:${gameState.discardCount}`);
   const prevDirectionRef = useRef<1 | -1>(gameState.direction);
   const prevPendingDrawRef = useRef<number>(gameState.pendingDrawCount);
   const prevHandIdsRef = useRef<Set<string>>(new Set(gameState.myHand.map((c) => c.id)));
   const lastProcessedEventRef = useRef<UnoGameEventPayload | null>(null);
+
+  const triggerTableFeedback = useCallback(
+    (highImpact: boolean, fireHaptic = true) => {
+      if (typeof window === "undefined") return;
+      const seq = ++nextFeltSeqRef.current;
+
+      if (highImpact) {
+        setTableImpactSeq(seq);
+        if (impactTimerRef.current !== null) window.clearTimeout(impactTimerRef.current);
+        impactTimerRef.current = window.setTimeout(() => {
+          impactTimerRef.current = null;
+          setTableImpactSeq((curr) => (curr === seq ? 0 : curr));
+        }, 320);
+        if (fireHaptic) haptics.impact();
+      } else if (fireHaptic) {
+        haptics.place();
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (impactTimerRef.current !== null) window.clearTimeout(impactTimerRef.current);
+    };
+  }, []);
 
   const me = useMemo(
     () => gameState.players.find((p) => p.playerId === myPlayerId),
@@ -195,6 +237,15 @@ export function UnoGameTable({
     !isMyTurn &&
     nextActivePlayerId === myPlayerId;
   const isEliminated = me?.status === "eliminated_mercy";
+
+  // Trigger error haptic on Mercy elimination
+  useEffect(() => {
+    const curr = me?.status;
+    if (prevMeStatusRef.current && prevMeStatusRef.current !== "eliminated_mercy" && curr === "eliminated_mercy") {
+      haptics.error();
+    }
+    prevMeStatusRef.current = curr;
+  }, [me?.status]);
   const isMatchEnded =
     gameState.status === "won" || gameState.status === "finished";
 
@@ -215,19 +266,33 @@ export function UnoGameTable({
     if (res && res.eventId !== prevRouletteEventIdRef.current) {
       prevRouletteEventIdRef.current = res.eventId;
       setShowRouletteStrip(true);
+      window.requestAnimationFrame(() => {
+        triggerTableFeedback(true, true);
+      });
       const timer = setTimeout(() => setShowRouletteStrip(false), 2550);
       return () => clearTimeout(timer);
     }
-  }, [gameState.lastRouletteResult]);
+  }, [gameState.lastRouletteResult, triggerTableFeedback]);
 
-  // Animate newly played top discard card
+  // Animate newly played top discard card with physical table kick & haptics
   useEffect(() => {
     const key = `${gameState.topDiscard.id}:${gameState.discardCount}`;
     if (key !== prevTopDiscardRef.current) {
       prevTopDiscardRef.current = key;
       setCardLandKey((k) => k + 1);
+      const top = gameState.topDiscard;
+      const isSpecialImpact =
+        HIGH_IMPACT_KINDS.has(top.kind) ||
+        (top.kind === "number" && (top.number === 0 || top.number === 7));
+      window.requestAnimationFrame(() => {
+        triggerTableFeedback(isSpecialImpact, true);
+      });
     }
-  }, [gameState.topDiscard.id, gameState.discardCount]);
+  }, [
+    gameState.topDiscard,
+    gameState.discardCount,
+    triggerTableFeedback,
+  ]);
 
   // Animate direction flip
   useEffect(() => {
@@ -256,9 +321,15 @@ export function UnoGameTable({
     }
     prevHandIdsRef.current = currentIds;
     if (added.size > 0 && added.size <= 10) {
-      setRecentDrawnIds(added);
-      const timer = setTimeout(() => setRecentDrawnIds(new Set()), 360);
-      return () => clearTimeout(timer);
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const rafId = window.requestAnimationFrame(() => {
+        setRecentDrawnIds(added);
+        timer = setTimeout(() => setRecentDrawnIds(new Set()), 360);
+      });
+      return () => {
+        window.cancelAnimationFrame(rafId);
+        if (timer) clearTimeout(timer);
+      };
     }
   }, [gameState.myHand]);
 
@@ -279,7 +350,9 @@ export function UnoGameTable({
 
     for (const ev of fresh) {
       if (ev.type === "hands_rotated") {
-        setZeroRippleDir(ev.direction === -1 ? -1 : 1);
+        window.requestAnimationFrame(() => {
+          triggerTableFeedback(true, true);
+        });
         setSwapPulseIds(
           new Set(
             gameState.players
@@ -289,11 +362,13 @@ export function UnoGameTable({
         );
         timers.push(
           setTimeout(() => {
-            setZeroRippleDir(null);
             setSwapPulseIds(new Set());
           }, 560)
         );
       } else if (ev.type === "hands_swapped") {
+        window.requestAnimationFrame(() => {
+          triggerTableFeedback(true, true);
+        });
         const ids = new Set<string>();
         if (ev.playerId) ids.add(ev.playerId);
         if (ev.targetPlayerId) ids.add(ev.targetPlayerId);
@@ -328,20 +403,26 @@ export function UnoGameTable({
     return () => {
       for (const t of timers) clearTimeout(t);
     };
-  }, [events, gameState.players, gameState.settings.drawUntilPlayable, myPlayerId]);
+  }, [events, gameState.players, gameState.settings.drawUntilPlayable, myPlayerId, triggerTableFeedback]);
 
   useEffect(() => {
     if (isMatchEnded) {
-      setShowResultPopup(true);
+      const rafId = window.requestAnimationFrame(() => {
+        setShowResultPopup(true);
+      });
+      return () => window.cancelAnimationFrame(rafId);
     } else if (gameState.moveCount === 0) {
-      setPendingWildCardId(null);
-      setDrawFeedback(null);
-      setInspectedPlayerId(null);
-      setShowRouletteStrip(false);
       if (!gameState.lastRouletteResult) {
         prevRouletteEventIdRef.current = 0;
       }
       lastProcessedEventRef.current = null;
+      const rafId = window.requestAnimationFrame(() => {
+        setPendingWildCardId(null);
+        setDrawFeedback(null);
+        setInspectedPlayerId(null);
+        setShowRouletteStrip(false);
+      });
+      return () => window.cancelAnimationFrame(rafId);
     }
   }, [isMatchEnded, gameState.moveCount, gameState.lastRouletteResult]);
 
@@ -500,43 +581,53 @@ export function UnoGameTable({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
+          <TactileSurface
+            as="button"
             type="button"
             onClick={() => {
               soundManager.play("buttonClick");
               onOpenHowToPlay();
             }}
-            className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-white hover:bg-[#eeece6] border border-[#e6e3dc] text-xs font-bold text-[#1c1917] cursor-pointer"
+            className="tactile-btn w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-white hover:bg-[#eeece6] border border-[#e6e3dc] text-xs font-bold text-[#1c1917] cursor-pointer flex items-center justify-center"
             title="How to Play"
           >
-            ?
-          </button>
-          <button
+            <span className="relative z-10">?</span>
+          </TactileSurface>
+          <TactileSurface
+            as="button"
             type="button"
             onClick={() => {
               soundManager.play("buttonClick");
               onLeaveRoom();
             }}
-            className="px-2.5 h-7 sm:h-8 rounded-xl bg-white hover:bg-rose-50 hover:text-rose-700 border border-[#e6e3dc] text-xs font-semibold text-[#6b665f] cursor-pointer"
+            className="tactile-btn px-2.5 h-7 sm:h-8 rounded-xl bg-white hover:bg-rose-50 hover:text-rose-700 border border-[#e6e3dc] text-xs font-semibold text-[#6b665f] cursor-pointer flex items-center justify-center"
           >
-            Leave
-          </button>
+            <span className="relative z-10">Leave</span>
+          </TactileSurface>
         </div>
       </div>
 
       {/* 2. Visual Seated Card Table Arena */}
       <div
         onClick={() => inspectedPlayerId && setInspectedPlayerId(null)}
-        className="relative flex-1 min-h-0 w-full max-w-4xl mx-auto my-1 flex flex-col justify-between rounded-[32px] sm:rounded-[52px] bg-[#efede6] border-2 border-[#dfd9cd] shadow-inner px-1.5 sm:px-4 py-2 sm:py-3"
+        style={
+          tableImpactSeq > 0
+            ? ({
+                "--board-kick-x": "0px",
+                "--board-kick-y": "2.5px",
+              } as CSSProperties)
+            : undefined
+        }
+        className={`relative flex-1 min-h-0 w-full max-w-4xl mx-auto my-1 flex flex-col justify-between rounded-[32px] sm:rounded-[52px] bg-[#efede6] border-2 border-[#dfd9cd] shadow-inner px-1.5 sm:px-4 py-2 sm:py-3 overflow-hidden ${
+          tableImpactSeq > 0
+            ? tableImpactSeq % 2 === 0
+              ? "ttt-board-kick-a"
+              : "ttt-board-kick-b"
+            : ""
+        }`}
       >
         <div
-          className={`pointer-events-none absolute inset-3 sm:inset-4 rounded-[26px] sm:rounded-[42px] border border-[#e2ddd1] ${
-            zeroRippleDir === 1
-              ? "uno-ring-ripple-cw border-amber-400 border-2"
-              : zeroRippleDir === -1
-              ? "uno-ring-ripple-ccw border-amber-400 border-2"
-              : ""
-          }`}
+          className="pointer-events-none absolute inset-3 sm:inset-4 rounded-[26px] sm:rounded-[42px] border border-[#e2ddd1]"
           aria-hidden="true"
         />
 
@@ -603,17 +694,20 @@ export function UnoGameTable({
                   STACK +{gameState.pendingDrawCount} (+{gameState.pendingDrawMinValue}+)
                 </span>
                 {isMyTurn && gameState.phase === "playing" && (
-                  <button
+                  <TactileSurface
+                    as="button"
                     type="button"
+                    hapticCue="none"
                     disabled={pendingAction}
                     onClick={() => {
+                      haptics.impact();
                       soundManager.play("dropBall");
                       onAcceptDrawPenalty();
                     }}
                     className="px-2 py-0.5 rounded-lg bg-white text-rose-700 text-[10px] sm:text-[11px] font-black hover:bg-rose-50 cursor-pointer shrink-0"
                   >
-                    Take +{gameState.pendingDrawCount}
-                  </button>
+                    <span className="relative z-10">Take +{gameState.pendingDrawCount}</span>
+                  </TactileSurface>
                 )}
               </div>
             )}
@@ -628,17 +722,19 @@ export function UnoGameTable({
                       <strong className="underline">{rouletteTargetBadge.label}</strong>{" "}
                       ({gameState.rouletteDrawCount})
                     </span>
-                    <button
+                    <TactileSurface
+                      as="button"
                       type="button"
                       disabled={pendingAction}
+                      rippleColor="rgba(255, 255, 255, 0.28)"
                       onClick={() => {
                         soundManager.play("dropBall");
                         onDrawRouletteCard();
                       }}
                       className={`px-2 py-0.5 rounded-lg text-[10px] sm:text-[11px] font-black cursor-pointer shrink-0 ring-2 ring-white/70 animate-pulse ${rouletteTargetBadge.bg} ${rouletteTargetBadge.text}`}
                     >
-                      Draw Card
-                    </button>
+                      <span className="relative z-10">Draw Card</span>
+                    </TactileSurface>
                   </>
                 ) : (
                   <span className="text-[10px] sm:text-xs font-semibold truncate">
@@ -689,6 +785,12 @@ export function UnoGameTable({
                 <button
                   type="button"
                   disabled={!canClickDrawPile}
+                  onPointerDown={(e) => {
+                    if (canClickDrawPile) {
+                      drawPileRipple.spawnRipple(e);
+                      haptics.tap();
+                    }
+                  }}
                   onClick={() => {
                     soundManager.play("dropBall");
                     if (gameState.phase === "drawing_roulette") {
@@ -710,8 +812,15 @@ export function UnoGameTable({
                   }`}
                   aria-label={isMyRouletteDraw ? "Draw Roulette Card" : "Draw Card"}
                 >
+                  <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl z-10">
+                    <TapRippleLayer
+                      ripples={drawPileRipple.ripples}
+                      onRemove={drawPileRipple.removeRipple}
+                      color="rgba(255, 255, 255, 0.25)"
+                    />
+                  </span>
                   <UnoCard faceDown size="md" />
-                  <span className="absolute -bottom-1.5 -right-1.5 px-1.5 py-0.5 rounded-full bg-[#1c1917] text-white font-mono text-[9px] sm:text-[10px] font-bold border border-white shadow">
+                  <span className="absolute -bottom-1.5 -right-1.5 px-1.5 py-0.5 rounded-full bg-[#1c1917] text-white font-mono text-[9px] sm:text-[10px] font-bold border border-white shadow z-20">
                     {gameState.drawPileCount}
                   </span>
                 </button>
@@ -811,20 +920,22 @@ export function UnoGameTable({
               {gameState.myHand.length} / {gameState.settings.mercyLimit} Cards
             </span>
 
-            <button
+            <TactileSurface
+              as="button"
               type="button"
+              rippleColor={sortEnabled ? "rgba(255, 255, 255, 0.22)" : "rgba(28, 25, 23, 0.14)"}
               onClick={() => {
                 soundManager.play("buttonClick");
                 setSortEnabled((s) => !s);
               }}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+              className={`tactile-btn px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer ${
                 sortEnabled
                   ? "bg-[#1c1917] text-white border-[#1c1917]"
                   : "bg-white text-[#6b665f] border-[#e6e3dc]"
               }`}
             >
-              Sort
-            </button>
+              <span className="relative z-10">Sort</span>
+            </TactileSurface>
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -834,57 +945,68 @@ export function UnoGameTable({
               </span>
             )}
             {canCallUno && (
-              <button
+              <TactileSurface
+                as="button"
                 type="button"
                 disabled={pendingAction}
+                hapticCue="none"
+                rippleColor="rgba(255, 255, 255, 0.35)"
                 onClick={() => {
+                  haptics.impact();
                   soundManager.play("victory");
                   onCallUno();
                 }}
-                className="px-3.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-black tracking-wide shadow-sm animate-bounce cursor-pointer"
+                className="tactile-btn px-3.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-black tracking-wide animate-bounce cursor-pointer"
               >
-                UNO!
-              </button>
+                <span className="relative z-10">UNO!</span>
+              </TactileSurface>
             )}
 
             {isMyTurn && gameState.phase === "playing" && (
               <>
                 {gameState.pendingDrawCount > 0 ? (
-                  <button
+                  <TactileSurface
+                    as="button"
                     type="button"
                     disabled={pendingAction}
+                    hapticCue="none"
+                    rippleColor="rgba(255, 255, 255, 0.25)"
                     onClick={() => {
+                      haptics.impact();
                       soundManager.play("dropBall");
                       onAcceptDrawPenalty();
                     }}
-                    className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+                    className="tactile-btn px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
                   >
-                    Take +{gameState.pendingDrawCount}
-                  </button>
+                    <span className="relative z-10">Take +{gameState.pendingDrawCount}</span>
+                  </TactileSurface>
                 ) : gameState.hasDrawnThisTurn ? (
-                  <button
+                  <TactileSurface
+                    as="button"
                     type="button"
                     disabled={pendingAction}
+                    rippleColor="rgba(255, 255, 255, 0.22)"
                     onClick={() => {
                       soundManager.play("buttonClick");
                       onPassTurn();
                     }}
-                    className="px-3 py-1 rounded-lg bg-[#1c1917] hover:bg-[#322f2c] text-white text-xs font-bold cursor-pointer"
+                    className="tactile-btn px-3 py-1 rounded-lg bg-[#1c1917] hover:bg-[#322f2c] text-white text-xs font-bold cursor-pointer"
                   >
-                    Pass Turn
-                  </button>
+                    <span className="relative z-10">Pass Turn</span>
+                  </TactileSurface>
                 ) : (
-                  <button
+                  <TactileSurface
+                    as="button"
                     type="button"
                     disabled={pendingAction}
                     onClick={() => {
                       soundManager.play("dropBall");
                       onDrawCard();
                     }}
-                    className="px-3 py-1 rounded-lg bg-white hover:bg-[#eeece6] border border-[#e6e3dc] text-[#1c1917] text-xs font-bold cursor-pointer"
+                    className="tactile-btn px-3 py-1 rounded-lg bg-white hover:bg-[#eeece6] border border-[#e6e3dc] text-[#1c1917] text-xs font-bold cursor-pointer"
                   >
-                    Draw
-                  </button>
+                    <span className="relative z-10">Draw</span>
+                  </TactileSurface>
                 )}
               </>
             )}
@@ -927,8 +1049,8 @@ export function UnoGameTable({
 
       {/* Sub-Phase Modal 1: Wild Color Picker */}
       {showWildPicker && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4">
-          <div className="w-full max-w-xs rounded-2xl bg-white border border-[#e6e3dc] shadow-xl p-5 flex flex-col gap-3 text-center">
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/45 backdrop-blur-md p-4">
+          <div className="modal-spring-in w-full max-w-xs rounded-2xl bg-white/95 backdrop-blur-md border border-[#e6e3dc] shadow-xl p-5 flex flex-col gap-3 text-center">
             <h3 className="text-base font-bold text-[#1c1917]">
               {isRouletteWildPick ? "Wild Color Roulette!" : "Choose Active Color"}
             </h3>
@@ -940,20 +1062,25 @@ export function UnoGameTable({
             )}
             <div className="grid grid-cols-2 gap-2.5">
               {WILD_COLORS.map((opt) => (
-                <button
+                <TactileSurface
+                  as="button"
                   key={opt.color}
                   type="button"
+                  rippleColor="rgba(255, 255, 255, 0.3)"
                   onClick={() => handleWildColorSelected(opt.color)}
-                  className={`py-3 rounded-xl font-bold text-sm shadow-xs cursor-pointer transition-transform active:scale-95 ${opt.cls}`}
+                  className={`tactile-btn py-3 rounded-xl font-bold text-sm cursor-pointer ${opt.cls}`}
                 >
-                  {opt.label}
-                </button>
+                  <span className="relative z-10">{opt.label}</span>
+                </TactileSurface>
               ))}
             </div>
             {pendingWildCardId && gameState.phase === "playing" && (
               <button
                 type="button"
-                onClick={() => setPendingWildCardId(null)}
+                onClick={() => {
+                  haptics.tap();
+                  setPendingWildCardId(null);
+                }}
                 className="text-xs font-semibold text-[#6b665f] hover:text-[#1c1917] pt-1 cursor-pointer"
               >
                 Cancel
@@ -965,8 +1092,8 @@ export function UnoGameTable({
 
       {/* Sub-Phase Modal 2: 7-Swap Target Picker */}
       {showSwapPicker && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4">
-          <div className="w-full max-w-xs rounded-2xl bg-white border border-[#e6e3dc] shadow-xl p-5 flex flex-col gap-3">
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/45 backdrop-blur-md p-4">
+          <div className="modal-spring-in w-full max-w-xs rounded-2xl bg-white/95 backdrop-blur-md border border-[#e6e3dc] shadow-xl p-5 flex flex-col gap-3">
             <div className="text-center">
               <h3 className="text-base font-bold text-[#1c1917]">
                 7 Played — Swap Hands!
@@ -977,20 +1104,21 @@ export function UnoGameTable({
             </div>
             <div className="flex flex-col gap-2">
               {swapCandidates.map((cand) => (
-                <button
+                <TactileSurface
+                  as="button"
                   key={cand.playerId}
                   type="button"
                   onClick={() => {
                     soundManager.play("checkersSlide");
                     onChooseSwapTarget(cand.playerId);
                   }}
-                  className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#f7f6f2] hover:bg-[#eeece6] border border-[#e6e3dc] text-sm font-semibold text-[#1c1917] cursor-pointer"
+                  className="tactile-btn flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#f7f6f2] hover:bg-[#eeece6] border border-[#e6e3dc] text-sm font-semibold text-[#1c1917] cursor-pointer"
                 >
-                  <span>{cand.displayName || `Seat ${cand.seat + 1}`}</span>
-                  <span className="px-2 py-0.5 rounded-md bg-white border border-[#e6e3dc] font-mono text-xs font-bold">
+                  <span className="relative z-10">{cand.displayName || `Seat ${cand.seat + 1}`}</span>
+                  <span className="relative z-10 px-2 py-0.5 rounded-md bg-white border border-[#e6e3dc] font-mono text-xs font-bold">
                     {cand.cardCount} cards
                   </span>
-                </button>
+                </TactileSurface>
               ))}
             </div>
           </div>
@@ -999,8 +1127,8 @@ export function UnoGameTable({
 
       {/* Sub-Phase Modal 3: 0-Pass Hand Rotation Direction Picker */}
       {showZeroDirPicker && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4">
-          <div className="w-full max-w-xs rounded-2xl bg-white border border-[#e6e3dc] shadow-xl p-5 flex flex-col gap-3 text-center">
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/45 backdrop-blur-md p-4">
+          <div className="modal-spring-in w-full max-w-xs rounded-2xl bg-white/95 backdrop-blur-md border border-[#e6e3dc] shadow-xl p-5 flex flex-col gap-3 text-center">
             <h3 className="text-base font-bold text-[#1c1917]">
               0 Played — Pass Hands!
             </h3>
@@ -1008,28 +1136,32 @@ export function UnoGameTable({
               Choose which way EVERY active player rotates their hand:
             </p>
             <div className="grid grid-cols-2 gap-2.5">
-              <button
+              <TactileSurface
+                as="button"
                 type="button"
+                rippleColor="rgba(255, 255, 255, 0.28)"
                 onClick={() => {
                   soundManager.play("checkersSlide");
                   onChooseZeroDirection(1);
                 }}
-                className="py-3 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs cursor-pointer transition-transform active:scale-95 flex flex-col items-center gap-0.5"
+                className="tactile-btn py-3 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer flex flex-col items-center gap-0.5"
               >
-                <span className="text-lg leading-none">↻</span>
-                <span>Clockwise</span>
-              </button>
-              <button
+                <span className="relative z-10 text-lg leading-none">↻</span>
+                <span className="relative z-10">Clockwise</span>
+              </TactileSurface>
+              <TactileSurface
+                as="button"
                 type="button"
+                rippleColor="rgba(255, 255, 255, 0.28)"
                 onClick={() => {
                   soundManager.play("checkersSlide");
                   onChooseZeroDirection(-1);
                 }}
-                className="py-3 px-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-stone-950 font-bold text-xs shadow-xs cursor-pointer transition-transform active:scale-95 flex flex-col items-center gap-0.5"
+                className="tactile-btn py-3 px-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-stone-950 font-bold text-xs cursor-pointer flex flex-col items-center gap-0.5"
               >
-                <span className="text-lg leading-none">↺</span>
-                <span>Counter-CW</span>
-              </button>
+                <span className="relative z-10 text-lg leading-none">↺</span>
+                <span className="relative z-10">Counter-CW</span>
+              </TactileSurface>
             </div>
           </div>
         </div>

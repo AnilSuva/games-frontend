@@ -53,6 +53,8 @@ import {
 } from "./rotationProfiles";
 import { KnifeThrowerBot } from "./botController";
 import { soundManager } from "@/platform/audio";
+import { haptics } from "@/platform/haptics/haptics";
+import { ArcadeJuiceController } from "@/games/arcade/common/arcadeJuice";
 
 const TEX_SCALE = 4;
 const KNIFE_SCALE = 1 / TEX_SCALE;
@@ -95,6 +97,9 @@ export class KnifeThrowerScene extends Phaser.Scene {
   private sparkEmitter!: Phaser.GameObjects.Particles.ParticleEmitter;
   private woodChipEmitter!: Phaser.GameObjects.Particles.ParticleEmitter;
   private roundBannerText!: Phaser.GameObjects.Text;
+  private trunkRimGleam!: Phaser.GameObjects.Graphics;
+  private juice: ArcadeJuiceController | null = null;
+  private prevTrunkSpeed = 0;
 
   // Keyboard controls
   private keySpace?: Phaser.Input.Keyboard.Key;
@@ -153,8 +158,15 @@ export class KnifeThrowerScene extends Phaser.Scene {
       this.botController = new KnifeThrowerBot({ difficulty: this.difficulty });
     }
 
-    // 5. Particle Systems
+    // 5. Particle Systems & Cosmetic Juice Controller
     this.createParticleSystems();
+    this.juice = new ArcadeJuiceController(this, { trailDepth: 19, sparkDepth: 36 });
+    this.trunkRimGleam = this.add
+      .graphics({ x: TRUNK_CENTER_X, y: TRUNK_CENTER_Y })
+      .setDepth(16)
+      .setAlpha(0);
+    this.trunkRimGleam.lineStyle(3.5, 0xfef08a, 0.9);
+    this.trunkRimGleam.strokeCircle(0, 0, TRUNK_RADIUS + 4);
 
     // 6. Round Result Banner Text
     this.roundBannerText = this.add
@@ -185,18 +197,30 @@ export class KnifeThrowerScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.DESTROY, this.shutdown, this);
   }
 
-  public update(_time: number, delta: number): void {
-    if (this.isPaused || this.isGameOver) return;
+  public update(time: number, delta: number): void {
+    if (this.isPaused) return;
+    this.juice?.update(time, delta);
+    if (this.isGameOver) return;
 
     const deltaSec = delta / 1000;
 
     // 1. Update Keyboard Input
     this.checkKeyboardInput();
 
-    // 2. Advance Trunk Rotation
+    // 2. Advance Trunk Rotation & Subtle Shift Rim Gleam
     if (!this.isRoundOver) {
       const dTheta = this.trunkRotator.update(deltaSec);
       this.trunkContainer.rotation += dTheta;
+
+      const currentSpeed = this.trunkRotator.getSpeed();
+      if (
+        this.prevTrunkSpeed !== 0 &&
+        (Math.sign(currentSpeed) !== Math.sign(this.prevTrunkSpeed) ||
+          Math.abs(currentSpeed - this.prevTrunkSpeed) > 0.75)
+      ) {
+        this.triggerTrunkShiftGleam();
+      }
+      this.prevTrunkSpeed = currentSpeed;
     }
 
     // 3. Update Bot Controller (Blue / Top)
@@ -216,6 +240,19 @@ export class KnifeThrowerScene extends Phaser.Scene {
 
     // 4. Update Flying Knives Physics
     this.updateFlyingKnives(deltaSec);
+  }
+
+  private triggerTrunkShiftGleam(): void {
+    if (!this.trunkRimGleam) return;
+    this.tweens.killTweensOf(this.trunkRimGleam);
+    this.trunkRimGleam.setAlpha(0.75).setScale(0.98);
+    this.tweens.add({
+      targets: this.trunkRimGleam,
+      alpha: 0,
+      scale: 1.04,
+      duration: 240,
+      ease: "Cubic.easeOut",
+    });
   }
 
   /**
@@ -735,15 +772,27 @@ export class KnifeThrowerScene extends Phaser.Scene {
     this.inventories[player]--;
     this.callbacks.onKnifeInventoryChange?.(this.inventories);
 
-    // Wood chip particle burst
+    // Wood chip splinter burst (directional timber shards)
     const hitY =
       player === "orange"
         ? TRUNK_CENTER_Y + TRUNK_RADIUS - 8
         : TRUNK_CENTER_Y - TRUNK_RADIUS + 8;
     this.woodChipEmitter.emitParticleAt(TRUNK_CENTER_X, hitY, 6);
+    this.juice?.spawnSparks(TRUNK_CENTER_X, hitY, COLOR_WOOD_CHIP, 8, {
+      angleRad: player === "orange" ? Math.PI / 2 : -Math.PI / 2,
+      spreadRad: Math.PI * 0.85,
+      minSpeed: 85,
+      maxSpeed: 215,
+      minSize: 2.2,
+      maxSize: 4.4,
+      gravityY: 220,
+      lifeMs: 280,
+      shape: "shard",
+    });
 
-    // Trunk tremble / micro-shake
+    // Trunk recoil kick + squash/stretch & haptics
     this.trembleTrunk(player);
+    haptics.place();
 
     // Impact thud sound
     soundManager.play("dropBall");
@@ -806,15 +855,18 @@ export class KnifeThrowerScene extends Phaser.Scene {
    * Trunk micro-recoil / tremble
    */
   private trembleTrunk(player: PlayerRole): void {
-    const dy = player === "orange" ? -3 : 3;
+    const dy = player === "orange" ? -3.5 : 3.5;
+    this.tweens.killTweensOf(this.trunkContainer);
+    this.trunkContainer.y = TRUNK_CENTER_Y;
     this.tweens.add({
       targets: this.trunkContainer,
       y: TRUNK_CENTER_Y + dy,
-      duration: 40,
+      duration: 45,
       yoyo: true,
       ease: "Quad.easeOut",
     });
-    this.cameras.main.shake(60, 0.004);
+    this.juice?.punchScale(this.trunkContainer, 1.045, 0.96, 110);
+    this.juice?.microShake(2.2, 65);
   }
 
   /**
@@ -838,6 +890,15 @@ export class KnifeThrowerScene extends Phaser.Scene {
         ? TRUNK_CENTER_Y + TRUNK_RADIUS - 8
         : TRUNK_CENTER_Y - TRUNK_RADIUS + 8;
     this.sparkEmitter.emitParticleAt(TRUNK_CENTER_X, contactY, 18);
+    this.juice?.spawnSparks(TRUNK_CENTER_X, contactY, 0xfef08a, 16, {
+      minSpeed: 120,
+      maxSpeed: 310,
+      minSize: 2.2,
+      maxSize: 4.8,
+      gravityY: 160,
+      lifeMs: 300,
+      shape: "shard",
+    });
 
     // Deflect colliding knife backwards with tumble spin
     const deflectDir = Math.random() > 0.5 ? 1 : -1;
@@ -853,8 +914,9 @@ export class KnifeThrowerScene extends Phaser.Scene {
       onComplete: () => knifeSprite.destroy(),
     });
 
-    // Intense camera shake & miss sound
-    this.cameras.main.shake(200, 0.016);
+    // Intense camera micro-shake, error haptic & miss sound
+    this.juice?.microShake(5.5, 170);
+    haptics.error();
     soundManager.play("lose");
 
     // Check match win condition
@@ -950,7 +1012,17 @@ export class KnifeThrowerScene extends Phaser.Scene {
       });
     }
 
-    this.cameras.main.shake(220, 0.015);
+    this.juice?.spawnSparks(TRUNK_CENTER_X, TRUNK_CENTER_Y, COLOR_TRUNK_BARK, 20, {
+      minSpeed: 120,
+      maxSpeed: 300,
+      minSize: 3,
+      maxSize: 5.5,
+      gravityY: 180,
+      lifeMs: 420,
+      shape: "shard",
+    });
+    this.juice?.microShake(5, 180);
+    haptics.win();
   }
 
   /**
@@ -983,6 +1055,7 @@ export class KnifeThrowerScene extends Phaser.Scene {
 
     // 4. Configure rotation profile
     this.trunkRotator.reset(config.rotationProfile);
+    this.prevTrunkSpeed = this.trunkRotator.getSpeed();
 
     // 5. Replenish inventories for this set
     this.maxKnivesPerRound = config.playerKnives;
@@ -1095,6 +1168,7 @@ export class KnifeThrowerScene extends Phaser.Scene {
       this.readyBlueKnife = null;
     }
 
+    this.juice?.reset();
     this.currentSetIndex = 0;
     this.setupTrunkSet(0);
     this.callbacks.onScoreChange?.(this.scores);
@@ -1110,6 +1184,9 @@ export class KnifeThrowerScene extends Phaser.Scene {
   }
 
   private shutdown(): void {
+    this.juice?.destroy();
+    this.juice = null;
+    this.trunkRimGleam?.destroy();
     this.input.off("pointerdown");
     if (this.readyOrangeKnife) this.readyOrangeKnife.destroy();
     if (this.readyBlueKnife) this.readyBlueKnife.destroy();

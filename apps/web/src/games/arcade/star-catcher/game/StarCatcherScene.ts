@@ -50,6 +50,8 @@ import {
   getToroidalDelta,
 } from "./starCatcherPhysics";
 import { soundManager } from "@/platform/audio";
+import { haptics } from "@/platform/haptics/haptics";
+import { ArcadeJuiceController } from "@/games/arcade/common/arcadeJuice";
 
 interface ShipEntity {
   container: Phaser.GameObjects.Container;
@@ -78,6 +80,7 @@ interface TouchPointerState {
   currentX: number;
   currentY: number;
   baseCircle: Phaser.GameObjects.Arc;
+  guideLine: Phaser.GameObjects.Graphics;
   thumbCircle: Phaser.GameObjects.Arc;
 }
 
@@ -120,11 +123,11 @@ export class StarCatcherScene extends Phaser.Scene {
   // Asteroids
   private asteroids: AsteroidEntity[] = [];
 
-  // Particle systems
+  // Particle systems & Juice FX
   private starburstEmitter!: Phaser.GameObjects.Particles.ParticleEmitter;
   private rockDebrisEmitter!: Phaser.GameObjects.Particles.ParticleEmitter;
   private warpFlashEmitter!: Phaser.GameObjects.Particles.ParticleEmitter;
-  private shockwaveSprite!: Phaser.GameObjects.Image;
+  private juice: ArcadeJuiceController | null = null;
 
   // AI Bot
   private botController: StarCatcherBot | null = null;
@@ -197,11 +200,11 @@ export class StarCatcherScene extends Phaser.Scene {
     this.blackHoleCoreGlow.setDepth(16);
     this.blackHoleCoreGlow.setVisible(false);
 
-    // Shockwave Ring for explosive events
-    this.shockwaveSprite = this.add.image(0, 0, "shockwave_ring");
-    this.shockwaveSprite.setScale(0);
-    this.shockwaveSprite.setAlpha(0);
-    this.shockwaveSprite.setDepth(24);
+    // Cosmetic Juice FX (thruster trails, shards, damped micro-shake)
+    this.juice = new ArcadeJuiceController(this, {
+      trailDepth: 11,
+      sparkDepth: 28,
+    });
 
     // Setup hazard timers & initial star only for offline/local modes
     if (this.mode !== "online") {
@@ -481,21 +484,25 @@ export class StarCatcherScene extends Phaser.Scene {
       360,
       false,
       baseColor,
-      0.18
+      0.14
     );
-    baseCircle.setStrokeStyle(2, baseColor, 0.7);
+    baseCircle.setStrokeStyle(1.5, baseColor, 0.48);
     baseCircle.setDepth(40);
+
+    const guideLine = this.add.graphics();
+    guideLine.setDepth(40);
 
     const thumbCircle = this.add.arc(
       pointer.x,
       pointer.y,
-      17,
+      16,
       0,
       360,
       false,
       baseColor,
       0.85
     );
+    thumbCircle.setStrokeStyle(1.5, 0xffffff, 0.85);
     thumbCircle.setDepth(41);
 
     this.touchPointers.set(pointer.id, {
@@ -506,6 +513,7 @@ export class StarCatcherScene extends Phaser.Scene {
       currentX: pointer.x,
       currentY: pointer.y,
       baseCircle,
+      guideLine,
       thumbCircle,
     });
   }
@@ -529,6 +537,13 @@ export class StarCatcherScene extends Phaser.Scene {
     const thumbY = touch.startY + Math.sin(angle) * Math.min(dist, maxRadius);
     touch.thumbCircle.setPosition(thumbX, thumbY);
 
+    const baseColor = touch.player === "orange" ? COLOR_ORANGE : COLOR_BLUE;
+    touch.guideLine.clear();
+    if (dist > 4) {
+      touch.guideLine.lineStyle(2.5, baseColor, 0.45);
+      touch.guideLine.lineBetween(touch.startX, touch.startY, thumbX, thumbY);
+    }
+
     if (touch.player === "orange") {
       this.orangeInput = { active: dist > 5, angle, intensity };
     } else {
@@ -541,6 +556,7 @@ export class StarCatcherScene extends Phaser.Scene {
     if (!touch) return;
 
     touch.baseCircle.destroy();
+    touch.guideLine.destroy();
     touch.thumbCircle.destroy();
     this.touchPointers.delete(pointer.id);
 
@@ -589,7 +605,12 @@ export class StarCatcherScene extends Phaser.Scene {
     this.blackHoleCoreGlow.setVisible(true);
 
     soundManager.play("spinTick1");
-    this.triggerShockwave(x, y, 0.6);
+    this.juice?.spawnSparks(x, y, 0xc084fc, 10, {
+      minSpeed: 28,
+      maxSpeed: 85,
+      lifeMs: 360,
+      shape: "spark",
+    });
 
     // Expand tween with cosmic swell
     this.tweens.add({
@@ -702,7 +723,12 @@ export class StarCatcherScene extends Phaser.Scene {
     this.starHaloSprite.setVisible(true);
 
     soundManager.play("spinTick1");
-    this.triggerShockwave(x, y, 0.45);
+    this.juice?.spawnSparks(x, y, 0xfbbf24, 10, {
+      minSpeed: 35,
+      maxSpeed: 95,
+      lifeMs: 320,
+      shape: "shard",
+    });
 
     if (this.starTween) this.starTween.stop();
     if (this.starHaloTween) this.starHaloTween.stop();
@@ -744,16 +770,28 @@ export class StarCatcherScene extends Phaser.Scene {
     this.starSprite.setVisible(false);
     this.starHaloSprite.setVisible(false);
 
-    // 1. Golden Starburst Particle Explosion
+    // 1. Golden Starburst & Geometric Shard Explosion
     this.starburstEmitter.explode(24, starX, starY);
+    const collectorColor = collector === "orange" ? COLOR_ORANGE : COLOR_BLUE;
+    const collectorShip = collector === "orange" ? this.shipOrange : this.shipBlue;
+    this.juice?.spawnSparks(starX, starY, 0xfbbf24, 18, {
+      minSpeed: 95,
+      maxSpeed: 245,
+      lifeMs: 420,
+      shape: "shard",
+    });
+    this.juice?.spawnSparks(starX, starY, collectorColor, 10, {
+      minSpeed: 70,
+      maxSpeed: 165,
+      lifeMs: 340,
+      shape: "spark",
+    });
+    this.juice?.punchScale(collectorShip.container, 1.18, 1.18, 160);
 
-    // 2. Expanding Celestial Shockwave Ring
-    this.triggerShockwave(starX, starY, 0.7);
-
-    // 3. Floating +1 Score Popup in the game world
+    // 2. Floating +1 Score Popup in the game world
     this.createFloatingScoreText(starX, starY, collector);
 
-    // 4. Update Scores
+    // 3. Update Scores
     this.scores[collector] += 1;
     this.callbacks.onScoreUpdate(this.scores);
     this.callbacks.onStarCollected(collector, this.scores);
@@ -761,11 +799,13 @@ export class StarCatcherScene extends Phaser.Scene {
     // Check Win Condition
     if (this.scores[collector] >= WINNING_SCORE) {
       this.isGameOver = true;
+      haptics.win();
       soundManager.play("victory");
       this.callbacks.onGameOver(collector, this.scores);
       return;
     }
 
+    haptics.place();
     // Play collect chime
     soundManager.play("dropBall");
 
@@ -797,8 +837,23 @@ export class StarCatcherScene extends Phaser.Scene {
     this.starSprite.setVisible(false);
     this.starHaloSprite.setVisible(false);
 
+    const collectorColor = collector === "orange" ? COLOR_ORANGE : COLOR_BLUE;
+    const collectorShip = collector === "orange" ? this.shipOrange : this.shipBlue;
+
     this.starburstEmitter.explode(24, starX, starY);
-    this.triggerShockwave(starX, starY, 0.7);
+    this.juice?.spawnSparks(starX, starY, 0xfbbf24, 18, {
+      minSpeed: 95,
+      maxSpeed: 245,
+      lifeMs: 420,
+      shape: "shard",
+    });
+    this.juice?.spawnSparks(starX, starY, collectorColor, 10, {
+      minSpeed: 70,
+      maxSpeed: 165,
+      lifeMs: 340,
+      shape: "spark",
+    });
+    this.juice?.punchScale(collectorShip.container, 1.18, 1.18, 160);
     this.createFloatingScoreText(starX, starY, collector);
 
     this.scores = { ...newScores };
@@ -806,11 +861,13 @@ export class StarCatcherScene extends Phaser.Scene {
 
     if (this.scores[collector] >= WINNING_SCORE) {
       this.isGameOver = true;
+      haptics.win();
       soundManager.play("victory");
       this.callbacks.onGameOver(collector, this.scores);
       return;
     }
 
+    haptics.place();
     soundManager.play("dropBall");
   }
 
@@ -859,20 +916,6 @@ export class StarCatcherScene extends Phaser.Scene {
       onComplete: () => {
         text.destroy();
       },
-    });
-  }
-
-  private triggerShockwave(x: number, y: number, targetScale: number = 0.6): void {
-    this.shockwaveSprite.setPosition(x, y);
-    this.shockwaveSprite.setScale(0.1);
-    this.shockwaveSprite.setAlpha(0.85);
-
-    this.tweens.add({
-      targets: this.shockwaveSprite,
-      scale: targetScale,
-      alpha: 0,
-      duration: 400,
-      ease: "Quad.Out",
     });
   }
 
@@ -965,15 +1008,26 @@ export class StarCatcherScene extends Phaser.Scene {
       if (this.remoteShipState) {
         const rs = this.remoteShipState;
         const s = remoteShip.state;
+        const prevRemoteX = s.x;
+        const prevRemoteY = s.y;
         const dx = getToroidalDelta(rs.x, s.x, GAME_WIDTH);
         const dy = getToroidalDelta(rs.y, s.y, GAME_HEIGHT);
 
         s.x += dx * 0.45;
         s.y += dy * 0.45;
+        if (s.x < -WRAP_MARGIN) s.x = GAME_WIDTH + WRAP_MARGIN;
+        else if (s.x > GAME_WIDTH + WRAP_MARGIN) s.x = -WRAP_MARGIN;
+        if (s.y < -WRAP_MARGIN) s.y = GAME_HEIGHT + WRAP_MARGIN;
+        else if (s.y > GAME_HEIGHT + WRAP_MARGIN) s.y = -WRAP_MARGIN;
+
         s.vx = rs.vx;
         s.vy = rs.vy;
         s.rotation = Phaser.Math.Angle.RotateTo(s.rotation, rs.rotation, 0.4);
         s.thrusting = rs.thrusting;
+
+        if (Math.hypot(s.x - prevRemoteX, s.y - prevRemoteY) > 70) {
+          this.juice?.clearTrail(remoteShip === this.shipOrange ? "sc-orange" : "sc-blue");
+        }
 
         remoteShip.flameLeft.setVisible(rs.thrusting);
         remoteShip.flameRight.setVisible(rs.thrusting);
@@ -984,6 +1038,10 @@ export class StarCatcherScene extends Phaser.Scene {
       this.updateShipPhysics(this.shipOrange, orangeActive, orangeAngle, orangeIntensity, dt);
       this.updateShipPhysics(this.shipBlue, blueActive, blueAngle, blueIntensity, dt);
     }
+
+    // Update tapered thruster exhaust ribbons (only while thrusting or drifting swiftly)
+    this.updateShipTrail(this.shipOrange, "sc-orange", COLOR_ORANGE);
+    this.updateShipTrail(this.shipBlue, "sc-blue", COLOR_BLUE);
 
     // 4. Check Ship-to-Ship Rocket Collision
     this.checkShipCollision();
@@ -1038,6 +1096,21 @@ export class StarCatcherScene extends Phaser.Scene {
     // 8. Check Asteroid collisions with Ships
     this.checkAsteroidCollisions(this.shipOrange);
     this.checkAsteroidCollisions(this.shipBlue);
+
+    // 9. Advance pooled cosmetic FX
+    this.juice?.update(time, delta);
+  }
+
+  private updateShipTrail(ship: ShipEntity, id: string, colorHex: number): void {
+    const s = ship.state;
+    const speed = Math.hypot(s.vx, s.vy);
+    if (!s.thrusting && speed < 45) {
+      return;
+    }
+    const tailX = s.x - Math.cos(s.rotation) * 14;
+    const tailY = s.y - Math.sin(s.rotation) * 14;
+    const width = s.thrusting ? 4.4 : 3.2;
+    this.juice?.updateTrail(id, tailX, tailY, colorHex, 10, width, 240);
   }
 
   private getKeyboardInput(player: PlayerRole): { active: boolean; angle: number } {
@@ -1170,11 +1243,18 @@ export class StarCatcherScene extends Phaser.Scene {
         ship.escapeGraceTimer = 0.85;
         ship.wasCaptured = false;
 
-        // Slingshot breakout shockwave, sparks, and SFX
-        this.triggerShockwave(s.x, s.y, 0.75);
+        // Slingshot breakout sparks, ship recoil, and SFX
+        this.juice?.spawnSparks(s.x, s.y, 0xc084fc, 14, {
+          minSpeed: 90,
+          maxSpeed: 230,
+          lifeMs: 380,
+          shape: "shard",
+        });
+        this.juice?.punchScale(ship.container, 1.22, 0.84, 160);
+        this.juice?.microShake(4.2, 120);
         this.warpFlashEmitter.explode(12, s.x, s.y);
         this.rockDebrisEmitter.explode(14, s.x, s.y);
-        this.cameras.main.shake(110, 0.006);
+        haptics.impact();
         soundManager.play("spinTick7");
       } else {
         // Visual sinking funnel scale
@@ -1215,7 +1295,11 @@ export class StarCatcherScene extends Phaser.Scene {
       // If ship was captured and broke free, provide escape feedback
       if (ship.wasCaptured) {
         ship.wasCaptured = false;
-        this.triggerShockwave(s.x, s.y, 0.55);
+        this.juice?.spawnSparks(s.x, s.y, 0x94a3b8, 10, {
+          minSpeed: 60,
+          maxSpeed: 150,
+          shape: "spark",
+        });
         this.rockDebrisEmitter.explode(12, s.x, s.y);
         soundManager.play("spinTick1");
       }
@@ -1263,6 +1347,7 @@ export class StarCatcherScene extends Phaser.Scene {
     }
 
     if (wrapped) {
+      this.juice?.clearTrail(ship === this.shipOrange ? "sc-orange" : "sc-blue");
       this.warpFlashEmitter.explode(4, prevX, prevY);
       this.warpFlashEmitter.explode(4, s.x, s.y);
     }
@@ -1312,13 +1397,20 @@ export class StarCatcherScene extends Phaser.Scene {
       this.triggerShieldFlash(this.shipOrange);
       this.triggerShieldFlash(this.shipBlue);
 
-      // Kinetic clash sparks & shockwave ring
+      // Kinetic clash sparks & ship recoil
       this.starburstEmitter.explode(16, res.midX, res.midY);
       this.rockDebrisEmitter.explode(10, res.midX, res.midY);
-      this.triggerShockwave(res.midX, res.midY, 0.45);
+      this.juice?.spawnSparks(res.midX, res.midY, 0xfef08a, 14, {
+        minSpeed: 80,
+        maxSpeed: 210,
+        shape: "spark",
+      });
+      this.juice?.punchScale(this.shipOrange.container, 1.14, 0.88, 120);
+      this.juice?.punchScale(this.shipBlue.container, 1.14, 0.88, 120);
+      this.juice?.microShake(3.2, 95);
 
+      haptics.impact();
       soundManager.play("dropBall");
-      this.cameras.main.shake(90, 0.0045);
     }
   }
 
@@ -1349,7 +1441,15 @@ export class StarCatcherScene extends Phaser.Scene {
         // Visual shield deflector feedback
         this.triggerShieldFlash(ship);
         this.rockDebrisEmitter.explode(10, s.x, s.y);
+        this.juice?.spawnSparks(s.x, s.y, 0x94a3b8, 10, {
+          minSpeed: 70,
+          maxSpeed: 185,
+          shape: "shard",
+        });
+        this.juice?.punchScale(ship.container, 1.12, 0.88, 120);
+        this.juice?.microShake(4, 130);
 
+        haptics.impact();
         soundManager.play("dropBall");
       }
     }
@@ -1426,7 +1526,18 @@ export class StarCatcherScene extends Phaser.Scene {
       this.setupBlackHoleLifecycle();
     }
 
+    this.destroyTouchPointers();
+    this.juice?.reset();
     this.callbacks.onScoreUpdate(this.scores);
+  }
+
+  private destroyTouchPointers(): void {
+    for (const touch of this.touchPointers.values()) {
+      touch.baseCircle.destroy();
+      touch.guideLine.destroy();
+      touch.thumbCircle.destroy();
+    }
+    this.touchPointers.clear();
   }
 
   public pauseGame(): void {
@@ -1443,6 +1554,9 @@ export class StarCatcherScene extends Phaser.Scene {
     if (this.blackHoleDurationTimer) this.blackHoleDurationTimer.remove();
     if (this.starTween) this.starTween.stop();
     if (this.starHaloTween) this.starHaloTween.stop();
+    this.destroyTouchPointers();
+    this.juice?.destroy();
+    this.juice = null;
     this.input.off("pointerdown", this.handlePointerDown, this);
     this.input.off("pointermove", this.handlePointerMove, this);
     this.input.off("pointerup", this.handlePointerUp, this);

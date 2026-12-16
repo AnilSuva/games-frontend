@@ -31,6 +31,8 @@ import { generateLevel, getLevelBaseSpeed } from "../levels/generator";
 import type { Ball, Brick, BrickBlastCallbacks, DroppedPowerUp, Paddle } from "./types";
 import type { PlatformPlayer } from "@/games/common/startingPlayer";
 import { soundManager } from "@/platform/audio";
+import { haptics } from "@/platform/haptics/haptics";
+import { ArcadeJuiceController } from "@/games/arcade/common/arcadeJuice";
 import { BrickBlastBotController } from "./botController";
 import type {
   BallSyncPayload,
@@ -123,8 +125,9 @@ export class BrickBlastScene extends Phaser.Scene {
   private tileBreakSound: Phaser.Sound.BaseSound | null = null;
   private lastTileBreakSoundTime = 0;
 
-  // Visual text overlay
+  // Visual text overlay & cosmetic FX
   private statusText!: Phaser.GameObjects.Text;
+  private juice: ArcadeJuiceController | null = null;
 
   constructor() {
     super({ key: "BrickBlastScene" });
@@ -138,6 +141,7 @@ export class BrickBlastScene extends Phaser.Scene {
     if (this.balls) {
       for (const ball of this.balls) {
         ball.active = false;
+        this.juice?.clearTrail(`ball-${ball.id}`);
         ball.graphics?.clear();
         ball.graphics?.destroy();
       }
@@ -255,7 +259,8 @@ export class BrickBlastScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.shutdown, this);
     this.events.once(Phaser.Scenes.Events.DESTROY, this.shutdown, this);
 
-    // 6. Build Level 1 Bricks & Serve initial Ball (Authoritative on Host only)
+    // 6. Initialize cosmetic juice controller & build Level 1 Bricks
+    this.juice = new ArcadeJuiceController(this, { trailDepth: 9, sparkDepth: 28 });
     this.buildCurrentLevel();
     if (this.isHost) {
       this.serveBall(this.currentStarter);
@@ -266,7 +271,7 @@ export class BrickBlastScene extends Phaser.Scene {
   }
 
   private createPaddle(player: PlatformPlayer, y: number, color: number): Paddle {
-    const graphics = this.add.graphics().setDepth(5);
+    const graphics = this.add.graphics().setDepth(5).setPosition(GAME_WIDTH / 2, y);
     const paddle: Paddle = {
       player,
       x: GAME_WIDTH / 2,
@@ -280,11 +285,12 @@ export class BrickBlastScene extends Phaser.Scene {
   }
 
   private renderPaddle(paddle: Paddle, color: number) {
+    paddle.graphics.setPosition(paddle.x, paddle.y);
     paddle.graphics.clear();
     paddle.graphics.fillStyle(color, 1);
     paddle.graphics.fillRoundedRect(
-      paddle.x - paddle.width / 2,
-      paddle.y - paddle.height / 2,
+      -paddle.width / 2,
+      -paddle.height / 2,
       paddle.width,
       paddle.height,
       PADDLE_RADIUS
@@ -400,10 +406,23 @@ export class BrickBlastScene extends Phaser.Scene {
 
   private renderBall(ball: Ball) {
     ball.graphics.clear();
-    if (!ball.active) return;
+    if (!ball.active) {
+      this.juice?.clearTrail(`ball-${ball.id}`);
+      return;
+    }
 
     // Ball color: Orange if moving up (toward blue), Blue if moving down (toward orange)
     const color = ball.vy < 0 ? COLOR_ORANGE : COLOR_BLUE;
+    this.juice?.updateTrail(
+      `ball-${ball.id}`,
+      ball.x,
+      ball.y,
+      color,
+      10,
+      Math.max(3, ball.radius * 0.72),
+      200
+    );
+
     ball.graphics.fillStyle(color, 1);
     ball.graphics.fillCircle(ball.x, ball.y, ball.radius);
 
@@ -413,6 +432,8 @@ export class BrickBlastScene extends Phaser.Scene {
   }
 
   private setupCanvasPointerListeners() {
+    this.juice?.destroy();
+    this.juice = null;
     this.removeCanvasPointerListeners();
 
     const canvas = this.game.canvas;
@@ -626,8 +647,10 @@ export class BrickBlastScene extends Phaser.Scene {
     }
   }
 
-  update(_time: number, delta: number) {
-    if (this.isPaused || this.isGameOver || this.isTransitioningLevel) return;
+  update(time: number, delta: number) {
+    if (this.isPaused) return;
+    this.juice?.update(time, delta);
+    if (this.isGameOver || this.isTransitioningLevel) return;
     const dt = delta / 1000;
 
     // 1. Keyboard fallback controls
@@ -994,6 +1017,22 @@ export class BrickBlastScene extends Phaser.Scene {
 
       // Reposition to paddle surface
       ball.y = bounceDirY === -1 ? paddle.y - padHalfH - ball.radius : paddle.y + padHalfH + ball.radius;
+
+      // Cosmetic paddle recoil + directional impact sparks
+      const paddleColor = paddle.player === "orange" ? COLOR_ORANGE : COLOR_BLUE;
+      this.juice?.punchScale(paddle.graphics, 1.1, 0.78, 120);
+      this.juice?.spawnSparks(ball.x, ball.y, paddleColor, 6, {
+        angleRad: bounceDirY < 0 ? -Math.PI / 2 : Math.PI / 2,
+        spreadRad: Math.PI * 0.7,
+        minSpeed: 65,
+        maxSpeed: 165,
+        minSize: 1.8,
+        maxSize: 3.4,
+        lifeMs: 200,
+        shape: "shard",
+      });
+      haptics.tap();
+
       return true;
     }
     return false;
@@ -1033,6 +1072,9 @@ export class BrickBlastScene extends Phaser.Scene {
 
         if (brick.hp <= 0) {
           brick.alive = false;
+          const brokenX = brick.def.x;
+          const brokenY = brick.def.y;
+          const brokenColor = brick.def.color;
 
           // 1. Immediately destroy/clear its Phaser display object
           brick.graphics.clear();
@@ -1041,7 +1083,19 @@ export class BrickBlastScene extends Phaser.Scene {
           // 2. Remove brick from active collision collection immediately
           this.bricks.splice(i, 1);
 
-          // 3. Play destruction sound effect
+          // 3. Cosmetic brick shatter sparks, micro-shake & haptics
+          this.juice?.spawnSparks(brokenX, brokenY, brokenColor, 12, {
+            minSpeed: 85,
+            maxSpeed: 235,
+            minSize: 2.2,
+            maxSize: 4.4,
+            lifeMs: 270,
+            shape: "shard",
+          });
+          this.juice?.microShake(2.5, 90);
+          haptics.place();
+
+          // 4. Play destruction sound effect
           this.playTileBreakSound();
 
           const pts = brick.def.isSpecial
@@ -1076,6 +1130,15 @@ export class BrickBlastScene extends Phaser.Scene {
         } else {
           // Brick takes damage but survives (e.g. 2-hit brick with 1 HP remaining)
           this.renderBrick(brick);
+          this.juice?.spawnSparks(brick.def.x, brick.def.y, 0xffffff, 5, {
+            minSpeed: 60,
+            maxSpeed: 145,
+            minSize: 1.6,
+            maxSize: 3,
+            lifeMs: 180,
+            shape: "shard",
+          });
+          haptics.tap();
           this.playTileBreakSound();
 
           if (this.mode === "online") {
@@ -1206,6 +1269,24 @@ export class BrickBlastScene extends Phaser.Scene {
 
   private applyPowerUp(type: PowerUpType, collectingPlayer: PlatformPlayer) {
     const def = POWER_UP_DEFINITIONS[type];
+    const collector = collectingPlayer === "orange" ? this.orangePaddle : this.bluePaddle;
+    const noticeOffsetY = collectingPlayer === "orange" ? -26 : 26;
+    this.juice?.spawnSparks(collector.x, collector.y, def.color, 14, {
+      minSpeed: 80,
+      maxSpeed: 210,
+      minSize: 2.2,
+      maxSize: 4,
+      lifeMs: 280,
+      shape: "spark",
+    });
+    this.juice?.spawnFloatingText(
+      collector.x,
+      collector.y + noticeOffsetY,
+      def.label.toUpperCase(),
+      def.color
+    );
+    this.juice?.punchScale(collector.graphics, 1.14, 1.18, 160);
+    haptics.impact();
     this.showFloatingNotice(`${def.label}!`);
 
     if (this.mode === "online" && this.isHost) {
@@ -1269,8 +1350,20 @@ export class BrickBlastScene extends Phaser.Scene {
   }
 
   private handleBallEscape(ball: Ball, winnerIfLast: PlatformPlayer) {
+    const escapeX = ball.x;
+    const escapeY = Phaser.Math.Clamp(ball.y, 8, GAME_HEIGHT - 8);
     ball.active = false;
+    this.juice?.clearTrail(`ball-${ball.id}`);
     ball.graphics.destroy();
+
+    this.juice?.spawnSparks(escapeX, escapeY, winnerIfLast === "orange" ? COLOR_BLUE : COLOR_ORANGE, 10, {
+      minSpeed: 90,
+      maxSpeed: 230,
+      lifeMs: 280,
+      shape: "shard",
+    });
+    this.juice?.microShake(5, 160);
+    haptics.error();
 
     const remainingActiveBalls = this.balls.filter((b) => b.active);
 
@@ -1368,6 +1461,7 @@ export class BrickBlastScene extends Phaser.Scene {
     online?: OnlineNetworkingCallbacks,
     botPaddle?: PlatformPlayer
   ) {
+    this.juice?.reset();
     this.clearAllGameObjects();
     this.botController?.reset(GAME_WIDTH / 2);
     this.init({
@@ -1594,6 +1688,7 @@ export class BrickBlastScene extends Phaser.Scene {
       const b = this.balls[i];
       if (!syncedIds.has(b.id) || !b.active) {
         b.active = false;
+        this.juice?.clearTrail(`ball-${b.id}`);
         b.graphics?.destroy();
         this.balls.splice(i, 1);
       }
@@ -1610,6 +1705,9 @@ export class BrickBlastScene extends Phaser.Scene {
 
     if (data.destroyed) {
       if (brick) {
+        const brokenX = brick.def.x;
+        const brokenY = brick.def.y;
+        const brokenColor = brick.def.color;
         brick.alive = false;
         brick.graphics?.clear();
         brick.graphics?.destroy();
@@ -1617,6 +1715,16 @@ export class BrickBlastScene extends Phaser.Scene {
         if (idx !== -1) {
           this.bricks.splice(idx, 1);
         }
+        this.juice?.spawnSparks(brokenX, brokenY, brokenColor, 12, {
+          minSpeed: 85,
+          maxSpeed: 235,
+          minSize: 2.2,
+          maxSize: 4.4,
+          lifeMs: 270,
+          shape: "shard",
+        });
+        this.juice?.microShake(2.5, 90);
+        haptics.place();
       }
       this.playTileBreakSound();
       if (typeof data.score === "number") {
@@ -1638,6 +1746,8 @@ export class BrickBlastScene extends Phaser.Scene {
 
 
   public shutdown() {
+    this.juice?.destroy();
+    this.juice = null;
     this.removeCanvasPointerListeners();
     this.botController?.reset();
     this.botController = null;

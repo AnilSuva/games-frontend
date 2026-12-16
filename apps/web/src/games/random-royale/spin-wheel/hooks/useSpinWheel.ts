@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { soundManager } from "@/platform/audio";
+import { haptics } from "@/platform/haptics/haptics";
 import {
   MAX_PARTICIPANTS,
   SPIN_DURATION_MS,
@@ -92,6 +93,7 @@ export function useSpinWheel(initialParticipants: Participant[] = []): UseSpinWh
     setName("");
     setWinner(null);
     setHasSpun(false);
+    haptics.tap();
   }, [isSpinning, name, participants]);
 
   const handleRemove = useCallback((id: string) => {
@@ -99,6 +101,7 @@ export function useSpinWheel(initialParticipants: Participant[] = []): UseSpinWh
     setParticipants((current) => removeParticipantUtil(current, id));
     setWinner(null);
     setHasSpun(false);
+    haptics.tap();
   }, [isSpinning]);
 
   const handleClear = useCallback(() => {
@@ -106,6 +109,7 @@ export function useSpinWheel(initialParticipants: Participant[] = []): UseSpinWh
     setParticipants([]);
     setWinner(null);
     setHasSpun(false);
+    haptics.tap();
   }, [isSpinning]);
 
   const handleReset = useCallback(() => {
@@ -114,6 +118,7 @@ export function useSpinWheel(initialParticipants: Participant[] = []): UseSpinWh
     setWinner(null);
     setHasSpun(false);
     setRotation(0);
+    haptics.tap();
   }, []);
 
   const handleSpin = () => {
@@ -160,6 +165,7 @@ export function useSpinWheel(initialParticipants: Participant[] = []): UseSpinWh
     setIsSpinning(false);
     setHasSpun(true);
     setWinner(completeSpin(plan));
+    haptics.win();
   }, [participants.length, rotation]);
 
   const canSpin = participants.length > 0 && !isSpinning;

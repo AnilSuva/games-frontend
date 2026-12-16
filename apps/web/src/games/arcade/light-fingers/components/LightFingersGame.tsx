@@ -4,12 +4,20 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import type { GameHostProps, IGameController } from "@/games/common/types";
 import { GameModeSelector, type GameModeOption } from "@/components/game-ui/GameModeSelector";
 import { GameResultPopup } from "@/components/game-ui/GameResultPopup";
+import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 import { soundManager } from "@/platform/audio";
+import { haptics } from "@/platform/haptics/haptics";
 import { lightFingersAudio } from "../audio/lightFingersAudio";
 import { createInitialState, gameReducer } from "../logic/gameLogic";
 import { BotBrain } from "../bot/botBrain";
 import { LightFingersCanvas } from "./LightFingersCanvas";
-import type { LightFingersState, LightFingersMode, PlayerId } from "../logic/types";
+import type {
+  GameEvent,
+  LightFingersAction,
+  LightFingersState,
+  LightFingersMode,
+  PlayerId,
+} from "../logic/types";
 import type { BotDifficulty } from "../config/constants";
 
 const LIGHT_FINGERS_MODES: GameModeOption[] = [
@@ -49,30 +57,28 @@ export default function LightFingersGame({
   onScoreUpdate,
   onReady,
   onLifecycleChange,
+  onTurnChange,
 }: GameHostProps) {
-  // Mode selection state
   const [inModeSelection, setInModeSelection] = useState<boolean>(true);
   const [selectedMode, setSelectedMode] = useState<LightFingersMode>("1v1");
   const [difficulty, setDifficulty] = useState<BotDifficulty>("medium");
   const [isPopupDismissed, setIsPopupDismissed] = useState<boolean>(false);
 
-  // Active game state
-  const [gameState, setGameState] = useState<LightFingersState>(() =>
+  // Authoritative simulation ref synchronized atomically across pointer input + RAF tick
+  const [uiSnapshot, setUiSnapshot] = useState<LightFingersState>(() =>
     createInitialState("1v1", "medium")
   );
-
-  const gameStateRef = useRef<LightFingersState>(gameState);
-
-  useEffect(() => {
-    gameStateRef.current = gameState;
-  }, [gameState]);
-
+  const gameStateRef = useRef<LightFingersState>(uiSnapshot);
+  const pendingCanvasEventsRef = useRef<GameEvent[]>([]);
   const botBrainRef = useRef<BotBrain>(new BotBrain("medium"));
+  const isPausedRef = useRef<boolean>(false);
+
   const callbacksRef = useRef({
     onGameOver,
     onScoreUpdate,
     onReady,
     onLifecycleChange,
+    onTurnChange,
   });
 
   useEffect(() => {
@@ -81,21 +87,107 @@ export default function LightFingersGame({
       onScoreUpdate,
       onReady,
       onLifecycleChange,
+      onTurnChange,
     };
   });
 
-  // Pre-game lifecycle notification
+  // Pre-game lifecycle & ambient glow reset
   useEffect(() => {
     onLifecycleChange?.("pre-game");
-  }, [onLifecycleChange]);
+    onTurnChange?.(null);
+    return () => {
+      onTurnChange?.(null);
+    };
+  }, [onLifecycleChange, onTurnChange]);
+
+  const emitEventsAndAudio = useCallback((events: readonly GameEvent[]) => {
+    if (!events || events.length === 0) return;
+
+    for (const ev of events) {
+      if (ev.kind === "coin_collected") {
+        lightFingersAudio.playCoinSound();
+      } else if (ev.kind === "banknote_collected") {
+        lightFingersAudio.playBanknoteSound();
+      } else if (ev.kind === "banknote_ripped") {
+        lightFingersAudio.playRipSound();
+      } else if (ev.kind === "item_grabbed") {
+        lightFingersAudio.playGrabSound();
+      }
+      pendingCanvasEventsRef.current.push(ev);
+    }
+  }, []);
+
+  const dispatchAction = useCallback(
+    (action: LightFingersAction) => {
+      const prevState = gameStateRef.current;
+      const nextState = gameReducer(prevState, action);
+      if (nextState === prevState) return prevState;
+
+      gameStateRef.current = nextState;
+
+      if (nextState.recentEvents.length > 0) {
+        emitEventsAndAudio(nextState.recentEvents);
+      }
+
+      const hudChanged =
+        nextState.status !== prevState.status ||
+        nextState.winner !== prevState.winner ||
+        nextState.score.orange !== prevState.score.orange ||
+        nextState.score.blue !== prevState.score.blue ||
+        nextState.mode !== prevState.mode ||
+        nextState.difficulty !== prevState.difficulty ||
+        action.type === "START_GAME" ||
+        action.type === "RESTART_GAME";
+
+      if (hudChanged) {
+        setUiSnapshot(nextState);
+      }
+
+      if (nextState.status === "finished" && prevState.status === "playing") {
+        callbacksRef.current.onLifecycleChange?.("finished");
+        callbacksRef.current.onScoreUpdate?.(
+          Math.max(nextState.score.orange, nextState.score.blue)
+        );
+
+        if (nextState.mode === "bot") {
+          if (nextState.winner === "orange") {
+            haptics.win();
+            lightFingersAudio.playVictory();
+          } else {
+            haptics.error();
+            lightFingersAudio.playDefeat();
+          }
+        } else {
+          haptics.win();
+          lightFingersAudio.playVictory();
+        }
+
+        callbacksRef.current.onGameOver({
+          winner: nextState.winner || "draw",
+          score: Math.max(nextState.score.orange, nextState.score.blue),
+          details: {
+            orangeScore: nextState.score.orange,
+            blueScore: nextState.score.blue,
+            mode: nextState.mode,
+            difficulty: nextState.difficulty,
+          },
+        });
+      }
+
+      return nextState;
+    },
+    [emitEventsAndAudio]
+  );
 
   // Restart match handler
   const handleRestart = useCallback(() => {
     soundManager.play("buttonClick");
+    isPausedRef.current = false;
+    pendingCanvasEventsRef.current = [];
     const freshState = createInitialState(selectedMode, difficulty);
     botBrainRef.current.reset(difficulty);
-    setGameState(freshState);
     gameStateRef.current = freshState;
+    setUiSnapshot(freshState);
     setIsPopupDismissed(false);
     callbacksRef.current.onLifecycleChange?.("playing");
   }, [selectedMode, difficulty]);
@@ -104,11 +196,20 @@ export default function LightFingersGame({
   useEffect(() => {
     const controller: IGameController = {
       restart: handleRestart,
-      pause: () => {},
-      resume: () => {},
+      pause: () => {
+        isPausedRef.current = true;
+      },
+      resume: () => {
+        isPausedRef.current = false;
+      },
+      destroy: () => {
+        isPausedRef.current = true;
+        pendingCanvasEventsRef.current = [];
+        botBrainRef.current.reset(difficulty);
+      },
     };
     onReady(controller);
-  }, [onReady, handleRestart]);
+  }, [onReady, handleRestart, difficulty]);
 
   // Start selected match
   const handleStartGame = useCallback(
@@ -117,6 +218,8 @@ export default function LightFingersGame({
       const mode = modeId as LightFingersMode;
       const diff = (diffSetting as BotDifficulty) || "medium";
 
+      isPausedRef.current = false;
+      pendingCanvasEventsRef.current = [];
       setSelectedMode(mode);
       setDifficulty(diff);
       setInModeSelection(false);
@@ -124,82 +227,36 @@ export default function LightFingersGame({
 
       botBrainRef.current.reset(diff);
       const freshState = createInitialState(mode, diff);
-      setGameState(freshState);
       gameStateRef.current = freshState;
+      setUiSnapshot(freshState);
       callbacksRef.current.onLifecycleChange?.("playing");
     },
     []
   );
 
-  // Core Simulation Loop (60 FPS)
+  // Core Simulation Loop (60 FPS) reading and updating synchronous engine ref cleanly
   useEffect(() => {
     if (inModeSelection) return;
 
-    let animId: number;
+    let animId = 0;
     let lastTime = performance.now();
 
     const loop = (currentTime: number) => {
-      const dt = Math.min((currentTime - lastTime) / 1000, 0.1);
+      const rawDt = (currentTime - lastTime) / 1000;
+      const dt = Math.min(Math.max(rawDt, 0), 0.05);
       lastTime = currentTime;
 
       const currentState = gameStateRef.current;
-      if (currentState.status === "playing") {
-        let stateAfterTick = gameReducer(currentState, { type: "TICK", dt });
+      if (!isPausedRef.current && currentState.status === "playing") {
+        const afterTick = dispatchAction({ type: "TICK", dt });
 
-        // Process audio events
-        if (stateAfterTick.recentEvents && stateAfterTick.recentEvents.length > 0) {
-          for (const ev of stateAfterTick.recentEvents) {
-            if (ev.kind === "coin_collected") {
-              lightFingersAudio.playCoinSound();
-            } else if (ev.kind === "banknote_collected") {
-              lightFingersAudio.playBanknoteSound();
-            } else if (ev.kind === "banknote_ripped") {
-              lightFingersAudio.playRipSound();
-            } else if (ev.kind === "item_grabbed") {
-              lightFingersAudio.playGrabSound();
-            }
-          }
-        }
-
-        // Run Bot AI if in bot mode
-        if (stateAfterTick.mode === "bot" && stateAfterTick.status === "playing") {
-          const botActions = botBrainRef.current.update(stateAfterTick, dt);
+        if (afterTick.mode === "bot" && afterTick.status === "playing") {
+          const botActions = botBrainRef.current.update(afterTick, dt);
           for (const action of botActions) {
-            stateAfterTick = gameReducer(stateAfterTick, action);
+            if (gameStateRef.current.status !== "playing") break;
+            dispatchAction(action);
           }
         }
-
-        // Check for Game Over transition
-        if (stateAfterTick.status === "finished" && currentState.status === "playing") {
-          callbacksRef.current.onLifecycleChange?.("finished");
-          callbacksRef.current.onScoreUpdate?.(
-            Math.max(stateAfterTick.score.orange, stateAfterTick.score.blue)
-          );
-
-          if (stateAfterTick.mode === "bot") {
-            if (stateAfterTick.winner === "orange") {
-              lightFingersAudio.playVictory();
-            } else {
-              lightFingersAudio.playDefeat();
-            }
-          } else {
-            lightFingersAudio.playVictory();
-          }
-
-          callbacksRef.current.onGameOver({
-            winner: stateAfterTick.winner || "draw",
-            score: Math.max(stateAfterTick.score.orange, stateAfterTick.score.blue),
-            details: {
-              orangeScore: stateAfterTick.score.orange,
-              blueScore: stateAfterTick.score.blue,
-              mode: stateAfterTick.mode,
-              difficulty: stateAfterTick.difficulty,
-            },
-          });
-        }
-
-        setGameState(stateAfterTick);
-        gameStateRef.current = stateAfterTick;
       }
 
       animId = requestAnimationFrame(loop);
@@ -207,56 +264,56 @@ export default function LightFingersGame({
 
     animId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(animId);
-  }, [inModeSelection]);
+  }, [inModeSelection, dispatchAction]);
 
-  // Pointer input dispatches
-  const handlePointerDown = useCallback((playerId: PlayerId, touchId: number, x: number, y: number) => {
-    setGameState((prev) => {
-      const next = gameReducer(prev, {
+  // Synchronous Pointer Input Dispatches (never clobbered by React async batching)
+  const handlePointerDown = useCallback(
+    (playerId: PlayerId, touchId: number, x: number, y: number) => {
+      if (isPausedRef.current) return;
+      dispatchAction({
         type: "POINTER_DOWN",
         playerId,
         touchId,
         x,
         y,
       });
-      gameStateRef.current = next;
-      return next;
-    });
-  }, []);
+    },
+    [dispatchAction]
+  );
 
-  const handlePointerMove = useCallback((playerId: PlayerId, touchId: number, x: number, y: number) => {
-    setGameState((prev) => {
-      const next = gameReducer(prev, {
+  const handlePointerMove = useCallback(
+    (playerId: PlayerId, touchId: number, x: number, y: number) => {
+      if (isPausedRef.current) return;
+      dispatchAction({
         type: "POINTER_MOVE",
         playerId,
         touchId,
         x,
         y,
       });
-      gameStateRef.current = next;
-      return next;
-    });
-  }, []);
+    },
+    [dispatchAction]
+  );
 
-  const handlePointerUp = useCallback((playerId: PlayerId, touchId: number) => {
-    setGameState((prev) => {
-      const next = gameReducer(prev, {
+  const handlePointerUp = useCallback(
+    (playerId: PlayerId, touchId: number) => {
+      dispatchAction({
         type: "POINTER_UP",
         playerId,
         touchId,
       });
-      gameStateRef.current = next;
-      return next;
-    });
-  }, []);
+    },
+    [dispatchAction]
+  );
 
   const handleReturnToModes = useCallback(() => {
+    isPausedRef.current = true;
+    pendingCanvasEventsRef.current = [];
     setInModeSelection(true);
     setIsPopupDismissed(false);
     callbacksRef.current.onLifecycleChange?.("pre-game");
   }, []);
 
-  // Mode Selection Overlay
   if (inModeSelection) {
     return (
       <div className="relative w-full h-full min-h-[500px] flex items-center justify-center p-4">
@@ -273,26 +330,27 @@ export default function LightFingersGame({
     );
   }
 
-  // Result titles
   let winnerTitle = "Round Over";
-  if (gameState.status === "finished") {
-    if (gameState.mode === "bot") {
-      winnerTitle = gameState.winner === "orange" ? "You Won!" : "Bot Won!";
+  if (uiSnapshot.status === "finished") {
+    if (uiSnapshot.mode === "bot") {
+      winnerTitle = uiSnapshot.winner === "orange" ? "You Won!" : "Bot Won!";
     } else {
       winnerTitle =
-        gameState.winner === "orange"
+        uiSnapshot.winner === "orange"
           ? "Orange Won!"
-          : gameState.winner === "blue"
+          : uiSnapshot.winner === "blue"
           ? "Blue Won!"
           : "It's a Draw!";
     }
   }
 
   return (
-    <div className="relative w-full h-full flex flex-col items-center justify-center p-2 bg-[#f4f3ef] overflow-hidden select-none">
+    <div className="lf-game-root relative w-full h-full min-h-0 flex flex-col items-center justify-between p-2 sm:p-3 bg-[#f4f3ef] overflow-hidden select-none touch-none">
       <div className="w-full flex-1 min-h-0 flex items-center justify-center">
         <LightFingersCanvas
-          state={gameState}
+          state={uiSnapshot}
+          stateRef={gameStateRef}
+          pendingEventsRef={pendingCanvasEventsRef}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
@@ -301,13 +359,17 @@ export default function LightFingersGame({
 
       {/* Footer controls: Modes & Reset */}
       <footer className="w-full flex items-center justify-between text-xs text-[#78746d] mt-2 px-2 max-w-[560px]">
-        <button
+        <TactileSurface
+          as="button"
           type="button"
-          onClick={handleReturnToModes}
-          className="px-3 py-1.5 rounded-xl bg-white/80 hover:bg-white text-[#1a1917] font-medium border border-[#eeece6] transition-colors shadow-sm"
+          onClick={() => {
+            haptics.tap();
+            handleReturnToModes();
+          }}
+          className="px-3 py-1.5 rounded-xl bg-white/80 hover:bg-white text-[#1a1917] font-medium border border-[#eeece6] transition-colors shadow-sm cursor-pointer"
         >
           Modes
-        </button>
+        </TactileSurface>
 
         <span className="text-[11px] font-medium">
           {selectedMode === "1v1"
@@ -315,23 +377,27 @@ export default function LightFingersGame({
             : `Bot (${difficulty}) • First to 15`}
         </span>
 
-        <button
+        <TactileSurface
+          as="button"
           type="button"
-          onClick={handleRestart}
-          className="px-3 py-1.5 rounded-xl bg-white/80 hover:bg-white text-[#1a1917] font-medium border border-[#eeece6] transition-colors shadow-sm"
+          onClick={() => {
+            haptics.tap();
+            handleRestart();
+          }}
+          className="px-3 py-1.5 rounded-xl bg-white/80 hover:bg-white text-[#1a1917] font-medium border border-[#eeece6] transition-colors shadow-sm cursor-pointer"
         >
           Reset
-        </button>
+        </TactileSurface>
       </footer>
 
       {/* Result Popup */}
-      {gameState.status === "finished" && !isPopupDismissed && (
+      {uiSnapshot.status === "finished" && !isPopupDismissed && (
         <GameResultPopup
           resultText={winnerTitle}
           accentColor={
-            gameState.winner === "orange"
+            uiSnapshot.winner === "orange"
               ? "#e0530a"
-              : gameState.winner === "blue"
+              : uiSnapshot.winner === "blue"
               ? "#2563eb"
               : null
           }

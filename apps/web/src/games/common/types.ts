@@ -18,6 +18,14 @@ export interface IGameController {
 
 export type GameLifecycle = "pre-game" | "configuration" | "playing" | "finished";
 
+/**
+ * Player/accent turn tokens supported by the shared ambient turn-glow engine.
+ * Preserves legacy `"X" | "O"` values while allowing multi-color games (e.g. UNO).
+ */
+export type TurnAccent = "X" | "O" | "red" | "blue" | "green" | "yellow";
+
+export type TurnAuraTheme = "orange" | "blue" | "green" | "yellow";
+
 export interface GameHostProps {
   mode: GameMode;
   audio?: IAudioService;
@@ -26,6 +34,6 @@ export interface GameHostProps {
   onScoreUpdate?: (score: number) => void;
   onReady: (controller: IGameController) => void;
   onLifecycleChange?: (state: GameLifecycle) => void;
-  onTurnChange?: (player: "X" | "O" | null) => void;
+  onTurnChange?: (player: TurnAccent | null) => void;
 }
 

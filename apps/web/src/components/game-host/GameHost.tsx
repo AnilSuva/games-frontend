@@ -3,7 +3,14 @@
 import React, { Suspense, useMemo } from "react";
 import { getGameMetadata } from "@/platform/registry";
 import { CARTRIDGE_MAP } from "@/platform/registry/cartridges";
-import type { GameHostProps, GameLifecycle, GameMode, GameResult, IGameController } from "@/games/common/types";
+import type {
+  GameHostProps,
+  GameLifecycle,
+  GameMode,
+  GameResult,
+  IGameController,
+  TurnAccent,
+} from "@/games/common/types";
 
 interface GameHostComponentProps {
   gameId: string;
@@ -12,7 +19,7 @@ interface GameHostComponentProps {
   onScoreUpdate?: (score: number) => void;
   onReady: (controller: IGameController) => void;
   onLifecycleChange?: (lifecycle: GameLifecycle) => void;
-  onTurnChange?: (player: "X" | "O" | null) => void;
+  onTurnChange?: (player: TurnAccent | null) => void;
 }
 
 function GameLoadingFallback() {

@@ -105,19 +105,38 @@ body:has(.spin-wheel-page) > main {
   height: calc(3.5rem + env(safe-area-inset-top));
 }
 
-.active-game-stage > :not(.active-turn-atmosphere) {
+.active-game-stage > :not(.flex.flex-col.items-center),
+.active-game-stage > .ttt-game-root {
   z-index: 1;
 }
 
-.active-turn-atmosphere {
-  z-index: 0;
-  inset: auto;
-  left: 50%;
-  top: 50%;
-  width: min(100%, 1100px);
-  height: min(100%, 1100px);
-  transform: translate(-50%, -50%);
-  border-radius: 1.5rem;
+/* ── Ambient Turn Glow Engine (GPU opacity + transform only) ── */
+.turn-aura-layer {
+  transition: opacity 650ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity;
+}
+
+.turn-ambient-orb {
+  transform: translate3d(0, 0, 0) scale(1);
+  will-change: transform;
+  animation: ambientOrbBreathe 4.5s ease-in-out infinite;
+}
+
+.turn-ambient-orb-alt {
+  animation-delay: -2.25s;
+}
+
+.turn-aura-layer[data-active="false"] .turn-ambient-orb {
+  animation-play-state: paused;
+}
+
+@keyframes ambientOrbBreathe {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, 0, 0) scale(1.08);
+  }
 }
 
 /* Scale the games from the space the stage actually has. Board proportions stay fixed. */
@@ -142,15 +161,16 @@ body:has(.spin-wheel-page) > main {
 
 @media (max-height: 520px) {
   .active-board-square { width: min(72vw, 68dvh, 960px); }
+  .ttt-game-root .active-board-square { width: min(72vw, 60dvh, 960px); }
+  .cf-game-root .active-board-connect { width: min(88vw, calc((100dvh - 156px) * 7 / 6), 540px); }
+  .ck-game-root .ck-board-frame { width: min(78vw, calc(100dvh - 170px), 440px); }
+  .dab-game-root .dab-board-frame { width: min(78vw, calc(100dvh - 188px), 440px); }
+  .cr-game-root .cr-board-frame { width: min(72vw, calc((100dvh - 148px) * 3 / 4), 400px); }
   .active-board-connect { width: min(88vw, 79.33dvh, 1400px); }
   .active-board-brick { width: min(72vw, 790px, 48.4dvh); }
 }
 
-.active-game-stage:has(canvas) .active-turn-atmosphere {
-  display: none;
-}
-
-.active-game-stage > .flex.flex-col.items-center {
+.active-game-stage > .flex.flex-col.items-center:not(.ttt-game-root):not(.cf-game-root):not(.ck-game-root):not(.dab-game-root):not(.cr-game-root):not(.lf-game-root) {
   width: 100%;
   max-height: 100%;
   justify-content: center;
@@ -158,11 +178,27 @@ body:has(.spin-wheel-page) > main {
   padding: 0;
 }
 
-.active-game-stage .min-h-\[32px\] {
+.active-game-stage .min-h-\[32px\]:not(.ttt-action-bar):not(.cf-action-bar):not(.ck-action-bar):not(.dab-action-bar):not(.cr-action-bar) {
   display: none;
 }
 
-.active-game-stage [role="grid"] {
+.cf-game-root .active-board-connect {
+  width: min(92vw, calc((100dvh - 188px) * 7 / 6), 540px);
+}
+
+.ck-game-root .ck-board-frame {
+  width: min(92vw, calc(100dvh - 208px), 440px);
+}
+
+.dab-game-root .dab-board-frame {
+  width: min(92vw, calc(100dvh - 236px), 440px);
+}
+
+.cr-game-root .cr-board-frame {
+  width: min(88vw, calc((100dvh - 178px) * 3 / 4), 400px);
+}
+
+.active-game-stage [role="grid"]:not(.ttt-grid) {
   box-shadow: none;
 }
 
@@ -170,27 +206,87 @@ body:has(.spin-wheel-page) > main {
   transform-origin: center;
 }
 
-/* Subtle, tactile card elevation */
+/* Tactile card & button spring depth */
 .tactile-card {
   background-color: var(--card-bg);
   border: 1px solid var(--card-border);
-  box-shadow: 0 1px 2px 0 rgba(28, 25, 23, 0.03);
-  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  box-shadow:
+    0 2px 6px -1px rgba(28, 25, 23, 0.05),
+    0 8px 20px -4px rgba(28, 25, 23, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 150ms ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .tactile-card:hover {
     border-color: var(--card-border-hover);
-    box-shadow: 0 4px 12px 0 rgba(28, 25, 23, 0.05);
+    transform: translateY(-1px);
   }
 }
 
+/* Home catalog collectible cartridge cards */
+.catalog-cartridge {
+  background-color: var(--card-bg);
+  border: 1px solid var(--card-border);
+  box-shadow:
+    0 1px 3px rgba(28, 25, 23, 0.05),
+    0 6px 16px -6px rgba(28, 25, 23, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition:
+    transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 160ms ease;
+  will-change: transform;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .catalog-cartridge:hover {
+    border-color: #c6c1b9;
+    transform: translate3d(0, -3px, 0);
+  }
+}
+
+.catalog-cartridge:active {
+  transform: scale(0.98);
+}
+
+.catalog-grid-enter {
+  animation: catalogGridEnter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+@keyframes catalogGridEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 .tactile-btn {
-  transition: transform 0.1s ease, background-color 0.15s ease, border-color 0.15s ease;
+  box-shadow:
+    0 1px 2px rgba(28, 25, 23, 0.06),
+    0 3px 8px -2px rgba(28, 25, 23, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  transition:
+    transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
 }
 
 .tactile-btn:active {
-  transform: scale(0.98);
+  transform: scale(0.96);
 }
 
 /* Focus styles: calm, precise, non-glowing */
@@ -237,14 +333,16 @@ button:disabled, [role="button"][aria-disabled="true"] {
   }
 }
 
-/* ── Game result popup entrance animation ── */
-.result-popup-card {
-  animation: resultPopupIn 200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+/* ── Game result popup & modal spring entrance animation ── */
+.result-popup-card,
+.modal-spring-in {
+  animation: modalSpringIn 280ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  will-change: transform, opacity;
 }
-@keyframes resultPopupIn {
+@keyframes modalSpringIn {
   from {
     opacity: 0;
-    transform: scale(0.95);
+    transform: scale(0.9);
   }
   to {
     opacity: 1;
@@ -252,9 +350,328 @@ button:disabled, [role="button"][aria-disabled="true"] {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .result-popup-card {
+  .result-popup-card,
+  .modal-spring-in {
     animation: none;
     opacity: 1;
+    transform: none;
+  }
+}
+
+/* ── Mode selector entrance stagger ── */
+.mode-card-stagger {
+  animation: modeCardStagger 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+@keyframes modeCardStagger {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+/* ── Tactile Touch Tap Ripples & Pure Kinetic Shockwaves (GPU composited) ── */
+.tactile-tap-ripple {
+  transform: translate(-50%, -50%) scale(0.15);
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: tactileTapRipple 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+@keyframes tactileTapRipple {
+  0% {
+    transform: translate(-50%, -50%) scale(0.15);
+    opacity: 0.45;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.6);
+    opacity: 0;
+  }
+}
+
+/* ── Result victory CSS confetti burst ── */
+.confetti-burst-piece {
+  animation: confettiBurst 760ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+@keyframes confettiBurst {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(0.5) rotate(0deg);
+  }
+  70% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--confetti-tx, 0px), var(--confetti-ty, -40px), 0)
+      scale(1) rotate(var(--confetti-rot, 160deg));
+  }
+}
+
+/* ── Flagship Tic-Tac-Toe Sculpted Board & Reactive Wall FX ── */
+.ttt-board-frame {
+  box-shadow:
+    0 14px 34px -10px rgba(28, 25, 23, 0.14),
+    0 4px 10px -2px rgba(28, 25, 23, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -2px 0 rgba(210, 206, 205, 0.45);
+  transition: transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  will-change: transform;
+}
+
+.ttt-board-kick-a {
+  animation: tttBoardKickA 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.ttt-board-kick-b {
+  animation: tttBoardKickB 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes tttBoardKickA {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  32% {
+    transform: translate3d(var(--board-kick-x, 0px), var(--board-kick-y, 0px), 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes tttBoardKickB {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  32% {
+    transform: translate3d(var(--board-kick-x, 0px), var(--board-kick-y, 0px), 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.ttt-cell-recoil-a {
+  animation: tttCellRecoilA 320ms cubic-bezier(0.22, 1, 0.36, 1) var(--recoil-delay, 0ms) both;
+  will-change: transform;
+}
+.ttt-cell-recoil-b {
+  animation: tttCellRecoilB 320ms cubic-bezier(0.22, 1, 0.36, 1) var(--recoil-delay, 0ms) both;
+  will-change: transform;
+}
+@keyframes tttCellRecoilA {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  34% {
+    transform: translate3d(var(--recoil-x, 0px), var(--recoil-y, 0px), 0)
+      scale(var(--recoil-scale, 0.965));
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+@keyframes tttCellRecoilB {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  34% {
+    transform: translate3d(var(--recoil-x, 0px), var(--recoil-y, 0px), 0)
+      scale(var(--recoil-scale, 0.965));
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.tactile-origin-settle-a {
+  animation: tactileOriginSettleA 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform;
+}
+.tactile-origin-settle-b {
+  animation: tactileOriginSettleB 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform;
+}
+@keyframes tactileOriginSettleA {
+  0% {
+    transform: scale(1);
+  }
+  26% {
+    transform: scale(0.93);
+  }
+  65% {
+    transform: scale(1.025);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes tactileOriginSettleB {
+  0% {
+    transform: scale(1);
+  }
+  26% {
+    transform: scale(0.93);
+  }
+  65% {
+    transform: scale(1.025);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* ── Wave 2 Game Kinetic Helpers (GPU transform + opacity only) ── */
+.checkers-crown-drop {
+  animation: checkersCrownDrop 340ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  will-change: transform, opacity;
+}
+@keyframes checkersCrownDrop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) scale(1.35);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.checkers-capture-dissolve {
+  animation: checkersCaptureDissolve 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+@keyframes checkersCaptureDissolve {
+  0% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.45);
+  }
+}
+
+.checkers-crown-shimmer {
+  opacity: 0;
+  animation: checkersCrownShimmer 620ms ease-out both;
+  will-change: transform, opacity;
+}
+@keyframes checkersCrownShimmer {
+  0% {
+    opacity: 0.85;
+    transform: scale(0.75);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.65);
+  }
+}
+
+.dab-edge-draw {
+  stroke-dasharray: var(--dab-len, 120);
+  stroke-dashoffset: var(--dab-len, 120);
+  animation: tttStrokeDraw 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.dab-box-stamp {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: dabBoxStamp 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  will-change: transform, opacity;
+}
+@keyframes dabBoxStamp {
+  0% {
+    opacity: 0;
+    transform: scale(0.76);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.chain-combo-pop {
+  animation: chainComboPop 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  will-change: transform, opacity;
+}
+@keyframes chainComboPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.75);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.wall-slam-overshoot {
+  animation: wallSlamOvershoot 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform;
+}
+@keyframes wallSlamOvershoot {
+  0% {
+    transform: scale(1.14);
+  }
+  55% {
+    transform: scale(0.97);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.ttt-cell-well {
+  box-shadow:
+    inset 0 1px 2px rgba(28, 25, 23, 0.06),
+    0 1px 2px rgba(28, 25, 23, 0.04);
+  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 250ms ease, border-color 150ms ease, background-color 150ms ease;
+  will-change: transform, opacity;
+}
+
+.ttt-mark-pop {
+  animation: tttMarkPop 280ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  will-change: transform, opacity;
+}
+@keyframes tttMarkPop {
+  0% {
+    opacity: 0.35;
+    transform: scale(0.74);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.ttt-stroke-draw {
+  stroke-dasharray: var(--ttt-dash, 20);
+  stroke-dashoffset: var(--ttt-dash, 20);
+  animation: tttStrokeDraw 150ms cubic-bezier(0.22, 1, 0.36, 1) var(--ttt-delay, 0ms) forwards;
+}
+.ttt-circle-draw {
+  stroke-dasharray: 48;
+  stroke-dashoffset: 48;
+  animation: tttStrokeDraw 210ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes tttStrokeDraw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.ttt-win-mark {
+  animation: tttWinLift 900ms cubic-bezier(0.22, 1, 0.36, 1) infinite alternate;
+  will-change: transform;
+}
+@keyframes tttWinLift {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(0, -1.5px, 0) scale(1.09);
   }
 }
 
@@ -399,36 +816,6 @@ button:disabled, [role="button"][aria-disabled="true"] {
   }
 }
 
-.uno-ring-ripple-cw {
-  animation: unoRingRippleCW 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
-}
-@keyframes unoRingRippleCW {
-  0% {
-    transform: rotate(0deg) scale(0.95);
-    opacity: 0.85;
-  }
-  100% {
-    transform: rotate(160deg) scale(1.05);
-    opacity: 0;
-  }
-}
-
-.uno-ring-ripple-ccw {
-  animation: unoRingRippleCCW 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
-}
-@keyframes unoRingRippleCCW {
-  0% {
-    transform: rotate(0deg) scale(0.95);
-    opacity: 0.85;
-  }
-  100% {
-    transform: rotate(-160deg) scale(1.05);
-    opacity: 0;
-  }
-}
-
 .uno-stack-shake {
   animation: unoStackShake 300ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
   will-change: transform;
@@ -467,16 +854,106 @@ button:disabled, [role="button"][aria-disabled="true"] {
   }
 }
 
+.typing-typo-shake-a {
+  animation: typingTypoShakeA 230ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  will-change: transform;
+}
+.typing-typo-shake-b {
+  animation: typingTypoShakeB 230ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  will-change: transform;
+}
+@keyframes typingTypoShakeA {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  25% {
+    transform: translate3d(-4px, 0, 0);
+  }
+  55% {
+    transform: translate3d(4px, 0, 0);
+  }
+  80% {
+    transform: translate3d(-2px, 0, 0);
+  }
+}
+@keyframes typingTypoShakeB {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  25% {
+    transform: translate3d(-4px, 0, 0);
+  }
+  55% {
+    transform: translate3d(4px, 0, 0);
+  }
+  80% {
+    transform: translate3d(-2px, 0, 0);
+  }
+}
+
+.typing-word-pop {
+  display: inline-block;
+  animation: typingWordPop 190ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  will-change: transform;
+}
+@keyframes typingWordPop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.07);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .catalog-grid-enter,
+  .typing-typo-shake-a,
+  .typing-typo-shake-b,
+  .typing-word-pop,
   .uno-card-land,
   .uno-card-pop,
   .uno-draw-flight,
   .uno-dir-flip,
-  .uno-ring-ripple-cw,
-  .uno-ring-ripple-ccw,
   .uno-stack-shake,
-  .uno-roulette-reveal {
+  .uno-roulette-reveal,
+  .turn-ambient-orb,
+  .mode-card-stagger,
+  .tactile-tap-ripple,
+  .confetti-burst-piece,
+  .ttt-mark-pop,
+  .ttt-win-mark,
+  .ttt-board-kick-a,
+  .ttt-board-kick-b,
+  .ttt-cell-recoil-a,
+  .ttt-cell-recoil-b,
+  .tactile-origin-settle-a,
+  .tactile-origin-settle-b,
+  .checkers-crown-drop,
+  .checkers-crown-shimmer,
+  .checkers-capture-dissolve,
+  .dab-box-stamp,
+  .chain-combo-pop,
+  .wall-slam-overshoot {
     animation: none;
+  }
+
+  .ttt-stroke-draw,
+  .ttt-circle-draw,
+  .dab-edge-draw {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+
+  .turn-aura-layer,
+  .tactile-card,
+  .catalog-cartridge,
+  .tactile-btn,
+  .ttt-board-frame,
+  .ttt-cell-well {
+    transition: none;
   }
 }
 

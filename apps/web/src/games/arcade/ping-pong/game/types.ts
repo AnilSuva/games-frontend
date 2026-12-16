@@ -57,6 +57,7 @@ export interface PingPongCallbacks {
   onScoreUpdate?: (score: number) => void;
   onScoresChange?: (scores: PingPongScore) => void;
   onScoreChange?: (hostScore: number, guestScore: number) => void;
+  onRallyChange?: (rallyCount: number) => void;
   onGameOver?: (result: { winner: PlatformPlayer; score: number }) => void;
   onLifecycleChange?: (status: "playing" | "paused" | "finished") => void;
 }

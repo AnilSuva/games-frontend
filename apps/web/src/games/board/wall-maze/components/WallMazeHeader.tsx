@@ -61,10 +61,10 @@ export function WallMazeHeader({
     <div className="w-full flex items-center justify-between gap-2 select-none">
       {/* Player 1: Orange (Goal: Top) */}
       <div
-        className={`flex-1 min-w-0 flex items-center gap-2 px-2.5 py-1.5 rounded-xl border transition-all duration-200 ${
+        className={`flex-1 min-w-0 flex items-center gap-2 px-2.5 py-1.5 rounded-xl border transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isP1Turn
-            ? "bg-[#fff7ed] border-[#fed7aa] shadow-xs"
-            : "bg-white border-[#e6e3dc] opacity-80"
+            ? "bg-[#fff7ed] border-[#fdba74] shadow-xs scale-[1.03] opacity-100"
+            : "bg-white/85 border-[#e6e3dc] scale-[0.98] opacity-75"
         }`}
       >
         <div className="w-3 h-3 rounded-full bg-[#e0530a] border border-white shadow-2xs shrink-0" />
@@ -84,6 +84,12 @@ export function WallMazeHeader({
             </span>
           </div>
         </div>
+        {isP1Turn && (
+          <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+            <span className="animate-ping motion-reduce:animate-none absolute inline-flex h-full w-full rounded-full bg-[#e0530a] opacity-75" />
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-[#e0530a]" />
+          </span>
+        )}
       </div>
 
       {/* VS Badge */}
@@ -93,12 +99,18 @@ export function WallMazeHeader({
 
       {/* Player 2: Blue (Goal: Bottom) */}
       <div
-        className={`flex-1 min-w-0 flex items-center justify-end gap-2 px-2.5 py-1.5 rounded-xl border transition-all duration-200 ${
+        className={`flex-1 min-w-0 flex items-center justify-end gap-2 px-2.5 py-1.5 rounded-xl border transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isP2Turn
-            ? "bg-[#eff6ff] border-[#bfdbfe] shadow-xs"
-            : "bg-white border-[#e6e3dc] opacity-80"
+            ? "bg-[#eff6ff] border-[#93c5fd] shadow-xs scale-[1.03] opacity-100"
+            : "bg-white/85 border-[#e6e3dc] scale-[0.98] opacity-75"
         }`}
       >
+        {isP2Turn && (
+          <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+            <span className="animate-ping motion-reduce:animate-none absolute inline-flex h-full w-full rounded-full bg-[#2563eb] opacity-75" />
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-[#2563eb]" />
+          </span>
+        )}
         <div className="flex flex-col min-w-0 flex-1">
           <div className="flex items-center justify-between gap-1">
             <span className="text-[10px] font-bold text-[#1d4ed8] shrink-0">

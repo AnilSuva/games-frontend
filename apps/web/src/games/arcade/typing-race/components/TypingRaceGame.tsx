@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
+import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 import { soundManager } from "@/platform/audio";
+import { haptics } from "@/platform/haptics/haptics";
 import { useOnlineTypingRace } from "@/platform/multiplayer/useOnlineTypingRace";
 import type { PlayerRaceStats } from "@/platform/multiplayer/types";
 import type { GameHostProps } from "@/games/common/types";
@@ -25,6 +27,7 @@ const EMPTY_STATS: PlayerRaceStats = {
 export function TypingRaceGame({
   onGameOver,
   onReady,
+  onTurnChange,
 }: Partial<GameHostProps> = {}) {
   const online = useOnlineTypingRace();
   const [localTypedText, setLocalTypedText] = useState("");
@@ -79,6 +82,14 @@ export function TypingRaceGame({
   const localProgress = gameState?.passageText?.length
     ? localMatching / gameState.passageText.length
     : 0;
+
+  // Clear ambient turn glow for simultaneous sprint
+  useEffect(() => {
+    onTurnChange?.(null);
+    return () => {
+      onTurnChange?.(null);
+    };
+  }, [onTurnChange]);
 
   // Signal platform readiness
   useEffect(() => {
@@ -154,8 +165,10 @@ export function TypingRaceGame({
     if (isGameOver && winner && playedEndSoundRef.current !== winner) {
       playedEndSoundRef.current = winner;
       if (isWinner) {
+        haptics.win();
         soundManager.play("victory");
       } else {
+        haptics.error();
         soundManager.play("lose");
       }
       onGameOver?.({
@@ -270,12 +283,17 @@ export function TypingRaceGame({
             </div>
           )}
 
-          <button
-            onClick={handleLeaveClick}
-            className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-rose-900/40 hover:text-rose-300 text-slate-400 text-xs font-medium border border-slate-700 transition-colors"
+          <TactileSurface
+            as="button"
+            type="button"
+            onClick={() => {
+              haptics.tap();
+              handleLeaveClick();
+            }}
+            className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-rose-900/40 hover:text-rose-300 text-slate-400 text-xs font-medium border border-slate-700 transition-colors cursor-pointer"
           >
             Leave Room
-          </button>
+          </TactileSurface>
         </div>
       </div>
 
@@ -444,10 +462,15 @@ export function TypingRaceGame({
 
             {/* Action Buttons */}
             <div className="w-full flex flex-col gap-2.5">
-              <button
-                onClick={handleRematchClick}
+              <TactileSurface
+                as="button"
+                type="button"
+                onClick={() => {
+                  haptics.tap();
+                  handleRematchClick();
+                }}
                 disabled={hasRequestedRematch}
-                className={`w-full py-3 px-4 rounded-xl font-bold text-sm transition-all duration-200 flex items-center justify-center gap-2 ${
+                className={`w-full py-3 px-4 rounded-xl font-bold text-sm transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer ${
                   hasRequestedRematch
                     ? "bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700"
                     : "bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/20 active:scale-98"
@@ -463,14 +486,19 @@ export function TypingRaceGame({
                     ? "Rival Requested Rematch — Accept!"
                     : "Play Again (Rematch)"}
                 </span>
-              </button>
+              </TactileSurface>
 
-              <button
-                onClick={handleLeaveClick}
-                className="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium text-sm transition-colors"
+              <TactileSurface
+                as="button"
+                type="button"
+                onClick={() => {
+                  haptics.tap();
+                  handleLeaveClick();
+                }}
+                className="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium text-sm transition-colors cursor-pointer"
               >
                 Exit to Catalog
-              </button>
+              </TactileSurface>
             </div>
           </div>
         </div>

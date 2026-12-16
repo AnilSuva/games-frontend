@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { soundManager } from "@/platform/audio";
 import { enterFullscreenIfAllowed } from "@/platform/fullscreen/fullscreenManager";
+import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
+import { haptics } from "@/platform/haptics/haptics";
 
 interface UnoLobbyEntryProps {
   displayName: string;
@@ -33,6 +35,7 @@ export function UnoLobbyEntry({
   const validateName = (): boolean => {
     const trimmed = displayName.trim();
     if (trimmed.length < 1 || trimmed.length > 24) {
+      haptics.error();
       setLocalError("Please enter a display name (1–24 characters).");
       return false;
     }
@@ -52,6 +55,7 @@ export function UnoLobbyEntry({
     if (!validateName()) return;
     const cleanCode = roomCodeInput.replace(/\D/g, "").slice(0, 4);
     if (!/^\d{4}$/.test(cleanCode)) {
+      haptics.error();
       setLocalError("Enter a valid 4-digit room code (numbers only).");
       return;
     }
@@ -79,16 +83,17 @@ export function UnoLobbyEntry({
               Stackable +10s, 7-Swaps, Color Roulette &amp; 25-Card Mercy Elimination.
             </p>
           </div>
-          <button
+          <TactileSurface
+            as="button"
             type="button"
             onClick={() => {
               soundManager.play("buttonClick");
               onOpenHowToPlay();
             }}
-            className="shrink-0 px-3 py-1.5 rounded-xl bg-[#f7f6f2] hover:bg-[#eeece6] border border-[#e6e3dc] text-xs font-semibold text-[#1c1917] cursor-pointer transition-colors"
+            className="tactile-btn shrink-0 px-3 py-1.5 rounded-xl bg-[#f7f6f2] hover:bg-[#eeece6] border border-[#e6e3dc] text-xs font-semibold text-[#1c1917] cursor-pointer"
           >
-            How to Play
-          </button>
+            <span className="relative z-10">How to Play</span>
+          </TactileSurface>
         </div>
 
         {/* Kicked Notice */}
@@ -146,14 +151,18 @@ export function UnoLobbyEntry({
         )}
 
         {/* Create Room */}
-        <button
+        <TactileSurface
+          as="button"
           type="button"
           onClick={handleCreate}
           disabled={isBusy}
-          className="w-full py-3 px-4 rounded-xl bg-[#1c1917] hover:bg-[#322f2c] active:bg-black disabled:opacity-60 text-white text-sm font-bold shadow-xs transition-colors cursor-pointer"
+          rippleColor="rgba(255, 255, 255, 0.22)"
+          className="tactile-btn w-full py-3 px-4 rounded-xl bg-[#1c1917] hover:bg-[#322f2c] active:bg-black disabled:opacity-60 text-white text-sm font-bold cursor-pointer"
         >
-          {isBusy ? "Connecting..." : "Create Room (Host)"}
-        </button>
+          <span className="relative z-10">
+            {isBusy ? "Connecting..." : "Create Room (Host)"}
+          </span>
+        </TactileSurface>
 
         {/* Divider */}
         <div className="flex items-center gap-3">
@@ -181,13 +190,14 @@ export function UnoLobbyEntry({
             placeholder="1234"
             className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-[#f7f6f2] border border-[#e6e3dc] font-mono text-sm font-bold tracking-widest text-[#1c1917] placeholder:text-[#9c968e] focus:outline-none focus:ring-2 focus:ring-[#1c1917]/20 focus:border-[#1c1917]"
           />
-          <button
+          <TactileSurface
+            as="button"
             type="submit"
             disabled={isBusy}
-            className="px-5 py-2.5 rounded-xl bg-white hover:bg-[#f0eee9] active:bg-[#e7e4dc] disabled:opacity-60 border border-[#e6e3dc] text-sm font-bold text-[#1c1917] transition-colors cursor-pointer shrink-0"
+            className="tactile-btn px-5 py-2.5 rounded-xl bg-white hover:bg-[#f0eee9] active:bg-[#e7e4dc] disabled:opacity-60 border border-[#e6e3dc] text-sm font-bold text-[#1c1917] cursor-pointer shrink-0"
           >
-            Join
-          </button>
+            <span className="relative z-10">Join</span>
+          </TactileSurface>
         </form>
       </div>
     </div>

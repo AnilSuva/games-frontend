@@ -42,7 +42,6 @@ import {
 import type {
   Ball,
   BallSyncPayload,
-  BounceRipple,
   OnlineNetworkingCallbacks,
   Paddle,
   PingPongCallbacks,
@@ -51,6 +50,8 @@ import type {
 } from "./types";
 import type { PlatformPlayer } from "@/games/common/startingPlayer";
 import { soundManager } from "@/platform/audio";
+import { haptics } from "@/platform/haptics/haptics";
+import { ArcadeJuiceController } from "@/games/arcade/common/arcadeJuice";
 import { PingPongBotController } from "./botController";
 
 export class PingPongScene extends Phaser.Scene {
@@ -69,8 +70,10 @@ export class PingPongScene extends Phaser.Scene {
   private ball!: Ball;
   private trailEmitter!: Phaser.GameObjects.Particles.ParticleEmitter;
   private sparkEmitter!: Phaser.GameObjects.Particles.ParticleEmitter;
-  private ripples: BounceRipple[] = [];
   private botController: PingPongBotController | null = null;
+  private juice: ArcadeJuiceController | null = null;
+  private rallyCount = 0;
+  private currentSpinIntensity = 0;
 
   // Match state & Shot rules (Host = Orange, Guest = Blue)
   public hostScore: number = 0;
@@ -130,6 +133,10 @@ export class PingPongScene extends Phaser.Scene {
     this.hostScore = 0;
     this.guestScore = 0;
     this.scores = { orange: 0, blue: 0, host: 0, guest: 0 };
+    this.rallyCount = 0;
+    this.currentSpinIntensity = 0;
+    this.juice?.reset();
+    this.callbacks.onRallyChange?.(0);
 
     // Register React bridge callbacks into Phaser Game Registry
     if (data.onScoreChange) {
@@ -150,6 +157,8 @@ export class PingPongScene extends Phaser.Scene {
     this.isServing = false;
     this.lastHitBy = "orange";
     this.hasBouncedOnReceiverSide = false;
+    this.rallyCount = 0;
+    this.currentSpinIntensity = 0;
 
     this.lastSyncTime = 0;
     this.lastBounceSyncTime = 0;
@@ -180,9 +189,10 @@ export class PingPongScene extends Phaser.Scene {
     this.orangePaddle = this.createPaddle("orange", BOTTOM_PADDLE_Y, COLOR_ORANGE);
     this.bluePaddle = this.createPaddle("blue", TOP_PADDLE_Y, COLOR_BLUE);
 
-    // 4. Initialize Procedural Particle Textures & Emitters
+    // 4. Initialize Procedural Particle Textures, Juice Controller & Ball
     this.initProceduralTextures();
     this.createParticleSystems();
+    this.juice = new ArcadeJuiceController(this, { trailDepth: 23, sparkDepth: 33 });
 
     // 5. Create Ball & Drop Shadow
     this.createBall();
@@ -357,8 +367,8 @@ export class PingPongScene extends Phaser.Scene {
    * with a protruding handle and semi-transparent drop shadow.
    */
   private createPaddle(player: PlatformPlayer, y: number, color: number): Paddle {
-    const shadowGraphics = this.add.graphics().setDepth(18);
-    const graphics = this.add.graphics().setDepth(24);
+    const shadowGraphics = this.add.graphics().setDepth(18).setPosition(GAME_WIDTH / 2 + 6, y + 8);
+    const graphics = this.add.graphics().setDepth(24).setPosition(GAME_WIDTH / 2, y);
 
     const paddle: Paddle = {
       player,
@@ -380,6 +390,8 @@ export class PingPongScene extends Phaser.Scene {
   }
 
   private renderPaddle(paddle: Paddle, color: number) {
+    paddle.graphics.setPosition(paddle.x, paddle.y);
+    paddle.shadowGraphics.setPosition(paddle.x + 6, paddle.y + 8);
     paddle.graphics.clear();
     paddle.shadowGraphics.clear();
 
@@ -388,43 +400,29 @@ export class PingPongScene extends Phaser.Scene {
     const handleW = paddle.handleWidth;
     const handleH = paddle.handleHeight;
 
-    // Handle position:
-    // Orange (bottom): handle protrudes DOWNWARDS towards bottom edge
-    // Blue (top): handle protrudes UPWARDS towards top edge
-    const handleY = isOrange ? paddle.y + faceR - 8 : paddle.y - faceR - handleH + 8;
+    // Handle position relative to paddle center
+    const handleY = isOrange ? faceR - 8 : -faceR - handleH + 8;
 
     // 1. Subtle, semi-transparent black drop shadow beneath the racket
-    const shadowOffsetX = 6;
-    const shadowOffsetY = 8;
     paddle.shadowGraphics.fillStyle(0x000000, 0.18);
-    paddle.shadowGraphics.fillRoundedRect(
-      paddle.x - handleW / 2 + shadowOffsetX,
-      handleY + shadowOffsetY,
-      handleW,
-      handleH,
-      4
-    );
-    paddle.shadowGraphics.fillCircle(
-      paddle.x + shadowOffsetX,
-      paddle.y + shadowOffsetY,
-      faceR
-    );
+    paddle.shadowGraphics.fillRoundedRect(-handleW / 2, handleY, handleW, handleH, 4);
+    paddle.shadowGraphics.fillCircle(0, 0, faceR);
 
     // 2. Draw Handle with bold black outline
     paddle.graphics.fillStyle(COLOR_HANDLE, 1);
-    paddle.graphics.fillRoundedRect(paddle.x - handleW / 2, handleY, handleW, handleH, 4);
+    paddle.graphics.fillRoundedRect(-handleW / 2, handleY, handleW, handleH, 4);
     paddle.graphics.lineStyle(PADDLE_STROKE_WIDTH, COLOR_STROKE, 1);
-    paddle.graphics.strokeRoundedRect(paddle.x - handleW / 2, handleY, handleW, handleH, 4);
+    paddle.graphics.strokeRoundedRect(-handleW / 2, handleY, handleW, handleH, 4);
 
     // 3. Draw Circular Paddle Face with bold 6px black outline
     paddle.graphics.fillStyle(color, 1);
-    paddle.graphics.fillCircle(paddle.x, paddle.y, faceR);
+    paddle.graphics.fillCircle(0, 0, faceR);
     paddle.graphics.lineStyle(PADDLE_STROKE_WIDTH, COLOR_STROKE, 1);
-    paddle.graphics.strokeCircle(paddle.x, paddle.y, faceR);
+    paddle.graphics.strokeCircle(0, 0, faceR);
 
     // 4. Clean vector highlight on the rubber face
     paddle.graphics.fillStyle(0xffffff, 0.22);
-    paddle.graphics.fillCircle(paddle.x - faceR * 0.32, paddle.y - faceR * 0.32, faceR * 0.35);
+    paddle.graphics.fillCircle(-faceR * 0.32, -faceR * 0.32, faceR * 0.35);
   }
 
   private createBall() {
@@ -472,6 +470,10 @@ export class PingPongScene extends Phaser.Scene {
 
     this.lastHitBy = server;
     this.hasBouncedOnReceiverSide = false;
+    this.rallyCount = 0;
+    this.currentSpinIntensity = 0;
+    this.callbacks.onRallyChange?.(0);
+    this.juice?.clearTrail("pp-ball");
 
     // Launch speed towards opponent with subtle angle
     const dirY = isOrangeServer ? -1 : 1;
@@ -487,16 +489,15 @@ export class PingPongScene extends Phaser.Scene {
   }
 
   private triggerBounceRipple(x: number, y: number) {
-    const graphics = this.add.graphics().setDepth(17);
-    const ripple: BounceRipple = {
-      x,
-      y,
-      radius: BALL_RADIUS,
-      maxRadius: BALL_RADIUS * 3.4,
-      alpha: 0.85,
-      graphics,
-    };
-    this.ripples.push(ripple);
+    // Crisp table bounce chalk/spark burst (zero circular ring outline)
+    this.juice?.spawnSparks(x, y, 0xffffff, 6, {
+      minSpeed: 38,
+      maxSpeed: 115,
+      minSize: 1.6,
+      maxSize: 3.0,
+      lifeMs: 170,
+      shape: "spark",
+    });
 
     try {
       soundManager.play("dropBall");
@@ -513,8 +514,10 @@ export class PingPongScene extends Phaser.Scene {
     this.sparkEmitter.explode(count, x, y);
   }
 
-  update(_time: number, delta: number) {
-    if (this.isPaused || this.isGameOver) return;
+  update(time: number, delta: number) {
+    if (this.isPaused) return;
+    this.juice?.update(time, delta);
+    if (this.isGameOver) return;
 
     const dt = Math.min(delta / 1000, 0.05);
 
@@ -528,13 +531,10 @@ export class PingPongScene extends Phaser.Scene {
       this.updateGuestBallDeadReckoning(dt);
     }
 
-    // 3. Render Visual Ball, Dynamic Drop Shadow & Comet Tail
+    // 3. Render Visual Ball, Dynamic Drop Shadow & Spin-Reactive Trail
     this.renderBallVisuals();
 
-    // 4. Update Ripple Animations
-    this.updateRipples(dt);
-
-    // 5. Host-Authoritative Sync Throttling (100ms / 10Hz)
+    // 4. Host-Authoritative Sync Throttling (100ms / 10Hz)
     if (this.mode === "online" && this.isHost && this.ball.active) {
       const now = performance.now();
       if (now - this.lastSyncTime >= 100) {
@@ -748,11 +748,35 @@ export class PingPongScene extends Phaser.Scene {
         nextSpeed += smashRatio * SMASH_BOOST;
 
         // Visual impact feedback for hard forward strikes
-        this.cameras.main.shake(80, 0.008);
+        this.juice?.microShake(3.6, 95);
         this.triggerImpactSparks(this.ball.x, this.ball.y, 0.9);
       } else if (nextSpeed > 620) {
+        this.juice?.microShake(2.0, 75);
         this.triggerImpactSparks(this.ball.x, this.ball.y, 0.4);
       }
+
+      // Cosmetic spin intensity, racket recoil, directional shards & rally tracker
+      this.currentSpinIntensity = Phaser.Math.Clamp(Math.abs(paddle.vx) / 380, 0, 1);
+      this.rallyCount += 1;
+      this.callbacks.onRallyChange?.(this.rallyCount);
+
+      const paddleColor = paddle.player === "orange" ? COLOR_ORANGE : COLOR_BLUE;
+      this.juice?.punchScale(paddle.graphics, 1.12, 0.84, 120);
+      this.juice?.punchScale(paddle.shadowGraphics, 1.12, 0.84, 120);
+      this.juice?.spawnSparks(this.ball.x, this.ball.y, isForwardSmash ? 0xfef08a : paddleColor, isForwardSmash ? 10 : 6, {
+        angleRad: newDirY > 0 ? Math.PI / 2 : -Math.PI / 2,
+        spreadRad: Math.PI * 0.8,
+        minSpeed: 85,
+        maxSpeed: isForwardSmash ? 270 : 180,
+        minSize: 2,
+        maxSize: 4,
+        lifeMs: 220,
+        shape: "shard",
+      });
+      if (this.rallyCount >= 4 && this.rallyCount % 4 === 0) {
+        this.juice?.spawnFloatingText(this.ball.x, this.ball.y, `${this.rallyCount}× RALLY!`, 0xfbbf24);
+      }
+      haptics.place();
 
       nextSpeed = Phaser.Math.Clamp(nextSpeed, MIN_BALL_SPEED, MAX_BALL_SPEED);
 
@@ -833,7 +857,26 @@ export class PingPongScene extends Phaser.Scene {
   }
 
   private handlePointScored(scorer: PlatformPlayer) {
+    const goalX = Phaser.Math.Clamp(this.ball.x, TABLE_MARGIN_X + 14, TABLE_MARGIN_X + TABLE_WIDTH - 14);
+    const goalY = scorer === "orange" ? TABLE_MARGIN_Y : TABLE_MARGIN_Y + TABLE_HEIGHT;
     this.ball.active = false;
+    this.juice?.clearTrail("pp-ball");
+    this.rallyCount = 0;
+    this.currentSpinIntensity = 0;
+    this.callbacks.onRallyChange?.(0);
+
+    this.juice?.spawnSparks(goalX, goalY, scorer === "orange" ? COLOR_ORANGE : COLOR_BLUE, 18, {
+      angleRad: scorer === "orange" ? Math.PI / 2 : -Math.PI / 2,
+      spreadRad: Math.PI * 0.9,
+      minSpeed: 110,
+      maxSpeed: 290,
+      minSize: 2.4,
+      maxSize: 4.8,
+      lifeMs: 320,
+      shape: "shard",
+    });
+    this.juice?.microShake(4.5, 140);
+    haptics.impact();
 
     // Increment internal scene scores (Host = Orange, Guest = Blue)
     if (scorer === "orange") {
@@ -867,6 +910,7 @@ export class PingPongScene extends Phaser.Scene {
     // Check Win Condition: First to WINNING_SCORE (5) points
     if (this.hostScore >= WINNING_SCORE || this.guestScore >= WINNING_SCORE) {
       const winner: PlatformPlayer = this.hostScore >= WINNING_SCORE ? "orange" : "blue";
+      haptics.win();
       this.handleMatchWon(winner);
       return;
     }
@@ -941,7 +985,10 @@ export class PingPongScene extends Phaser.Scene {
     this.ball.graphics.clear();
     this.ball.shadowGraphics.clear();
 
-    if (!this.ball.active) return;
+    if (!this.ball.active) {
+      this.juice?.clearTrail("pp-ball");
+      return;
+    }
 
     const speed = Math.hypot(this.ball.vx, this.ball.vy);
     const speedRatio = Phaser.Math.Clamp(
@@ -950,7 +997,25 @@ export class PingPongScene extends Phaser.Scene {
       1
     );
 
-    // 1. Particle Trail System (Comet Tail)
+    // 1. Spin-reactive Tapered Trail Ribbon + Subtle Particle Trail
+    if (speed > 30) {
+      const trailColor =
+        this.currentSpinIntensity > 0.45
+          ? this.lastHitBy === "orange"
+            ? COLOR_ORANGE
+            : 0xfbbf24
+          : 0xffffff;
+      this.juice?.updateTrail(
+        "pp-ball",
+        this.ball.x,
+        this.ball.y,
+        trailColor,
+        this.currentSpinIntensity > 0.45 ? 14 : 10,
+        Math.max(3, BALL_RADIUS * (0.42 + this.currentSpinIntensity * 0.14)),
+        220
+      );
+    }
+
     if (speed > 30 && this.ball.zHeight > 0.04) {
       // Dynamic lifespan lengthens the tail based on velocity
       const particleLifespan = 160 + 360 * speedRatio;
@@ -989,23 +1054,6 @@ export class PingPongScene extends Phaser.Scene {
     this.ball.graphics.fillCircle(this.ball.x, this.ball.y, visualRadius);
     this.ball.graphics.lineStyle(BALL_STROKE_WIDTH, COLOR_STROKE, 1);
     this.ball.graphics.strokeCircle(this.ball.x, this.ball.y, visualRadius);
-  }
-
-  private updateRipples(dt: number) {
-    for (let i = this.ripples.length - 1; i >= 0; i--) {
-      const r = this.ripples[i];
-      r.radius += (r.maxRadius - r.radius) * Math.min(1, 14 * dt);
-      r.alpha -= 4.2 * dt;
-
-      r.graphics.clear();
-      if (r.alpha <= 0.02 || r.radius >= r.maxRadius - 1) {
-        r.graphics.destroy();
-        this.ripples.splice(i, 1);
-      } else {
-        r.graphics.lineStyle(3, 0xffffff, r.alpha);
-        r.graphics.strokeCircle(r.x, r.y, r.radius);
-      }
-    }
   }
 
   private setupCanvasPointerListeners() {
@@ -1178,9 +1226,35 @@ export class PingPongScene extends Phaser.Scene {
     this.ball.targetY = payload.y;
 
     const velDiffSq = (this.ball.vx - payload.vx) ** 2 + (this.ball.vy - payload.vy) ** 2;
+    const reversedY =
+      (this.ball.vy > 0 && payload.vy < 0) || (this.ball.vy < 0 && payload.vy > 0);
     if (velDiffSq > 60) {
       this.ball.vx = payload.vx;
       this.ball.vy = payload.vy;
+    }
+
+    if (reversedY) {
+      const hitPaddle = payload.vy < 0 ? this.orangePaddle : this.bluePaddle;
+      this.lastHitBy = hitPaddle.player;
+      this.rallyCount += 1;
+      this.callbacks.onRallyChange?.(this.rallyCount);
+      this.currentSpinIntensity = Phaser.Math.Clamp(Math.abs(hitPaddle.vx) / 380, 0, 1);
+      this.juice?.punchScale(hitPaddle.graphics, 1.12, 0.84, 120);
+      this.juice?.punchScale(hitPaddle.shadowGraphics, 1.12, 0.84, 120);
+      this.juice?.spawnSparks(
+        payload.x,
+        payload.y,
+        hitPaddle.player === "orange" ? COLOR_ORANGE : COLOR_BLUE,
+        6,
+        {
+          angleRad: payload.vy < 0 ? -Math.PI / 2 : Math.PI / 2,
+          spreadRad: Math.PI * 0.8,
+          minSpeed: 85,
+          maxSpeed: 185,
+          shape: "shard",
+        }
+      );
+      haptics.place();
     }
 
     const distSq = (this.ball.x - payload.x) ** 2 + (this.ball.y - payload.y) ** 2;
@@ -1246,6 +1320,19 @@ export class PingPongScene extends Phaser.Scene {
         }
         this.callbacks.onScoreChange?.(this.hostScore, this.guestScore);
         this.callbacks.onScoresChange?.(this.scores);
+        this.rallyCount = 0;
+        this.callbacks.onRallyChange?.(0);
+        this.juice?.clearTrail("pp-ball");
+        const scorer = d.scorer ?? "orange";
+        const goalY = scorer === "orange" ? TABLE_MARGIN_Y : TABLE_MARGIN_Y + TABLE_HEIGHT;
+        this.juice?.spawnSparks(GAME_WIDTH / 2, goalY, scorer === "orange" ? COLOR_ORANGE : COLOR_BLUE, 16, {
+          minSpeed: 100,
+          maxSpeed: 260,
+          lifeMs: 300,
+          shape: "shard",
+        });
+        this.juice?.microShake(4.5, 140);
+        haptics.impact();
         this.showFloatingNotice(
           `Point ${d.scorer === "orange" ? "Orange" : "Blue"}! • ${this.hostScore} - ${this.guestScore}`
         );
@@ -1319,6 +1406,10 @@ export class PingPongScene extends Phaser.Scene {
     this.hostScore = 0;
     this.guestScore = 0;
     this.scores = { orange: 0, blue: 0, host: 0, guest: 0 };
+    this.rallyCount = 0;
+    this.currentSpinIntensity = 0;
+    this.juice?.reset();
+    this.callbacks.onRallyChange?.(0);
     const registryScoreChange = this.registry.get("onScoreChange") as
       | ((hostScore: number, guestScore: number) => void)
       | undefined;
@@ -1348,15 +1439,12 @@ export class PingPongScene extends Phaser.Scene {
   }
 
   public shutdown() {
+    this.juice?.destroy();
+    this.juice = null;
     this.removeCanvasPointerListeners();
     this.botController?.reset();
     this.botController = null;
     this.activePointers.clear();
-
-    for (const r of this.ripples) {
-      r.graphics?.destroy();
-    }
-    this.ripples = [];
 
     this.trailEmitter?.destroy();
     this.sparkEmitter?.destroy();

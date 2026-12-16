@@ -5,7 +5,9 @@ import type { GameHostProps, IGameController } from "@/games/common/types";
 import { GameModeSelector, type GameModeOption } from "@/components/game-ui/GameModeSelector";
 import { GameResultPopup } from "@/components/game-ui/GameResultPopup";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
+import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 import { soundManager } from "@/platform/audio";
+import { haptics } from "@/platform/haptics/haptics";
 import { createResultSoundGuard } from "@/games/common/resultSound";
 import { useOnlineDodgeArena } from "@/platform/multiplayer/useOnlineDodgeArena";
 import { GAME_HEIGHT, GAME_WIDTH } from "../config/balance";
@@ -72,6 +74,7 @@ export default function DodgeArenaGame({
   onScoreUpdate,
   onReady,
   onLifecycleChange,
+  onTurnChange,
 }: GameHostProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const rootContainerRef = useRef<HTMLDivElement | null>(null);
@@ -95,6 +98,7 @@ export default function DodgeArenaGame({
   // Match HUD state
   const [lives, setLives] = useState<{ orange: number; blue: number }>({ orange: 3, blue: 3 });
   const [currentWave, setCurrentWave] = useState<number>(1);
+  const [wavePulse, setWavePulse] = useState<boolean>(false);
   const [matchSeconds, setMatchSeconds] = useState<number>(0);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [isMatchStarted, setIsMatchStarted] = useState<boolean>(false);
@@ -128,6 +132,7 @@ export default function DodgeArenaGame({
   const onlineResultSoundGuardRef = useRef(createResultSoundGuard());
   const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const matchClockIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const wavePulseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const clearTimers = useCallback(() => {
     if (countdownIntervalRef.current) {
@@ -138,13 +143,19 @@ export default function DodgeArenaGame({
       clearInterval(matchClockIntervalRef.current);
       matchClockIntervalRef.current = null;
     }
+    if (wavePulseTimeoutRef.current) {
+      clearTimeout(wavePulseTimeoutRef.current);
+      wavePulseTimeoutRef.current = null;
+    }
   }, []);
 
   useEffect(() => {
+    onTurnChange?.(null);
     return () => {
+      onTurnChange?.(null);
       clearTimers();
     };
-  }, [clearTimers]);
+  }, [clearTimers, onTurnChange]);
 
   // Snappy countdown runner (750ms per tick)
   const startCountdown = useCallback((onFinish: () => void) => {
@@ -429,6 +440,17 @@ export default function DodgeArenaGame({
             },
             onWaveUpdate: (wave: number) => {
               setCurrentWave(wave);
+              if (wave > 1) {
+                setWavePulse(true);
+                if (wavePulseTimeoutRef.current) {
+                  clearTimeout(wavePulseTimeoutRef.current);
+                }
+                wavePulseTimeoutRef.current = setTimeout(() => {
+                  setWavePulse(false);
+                }, 650);
+              } else {
+                setWavePulse(false);
+              }
             },
             onGameOver: (winner: DodgePlayerColor | "draw") => {
               setGameOverResult(winner);
@@ -687,7 +709,13 @@ export default function DodgeArenaGame({
       </div>
 
       {/* Match Clock & Wave Badge */}
-      <div className="flex flex-col items-center bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl px-3 sm:px-3.5 py-1 shadow-lg">
+      <div
+        className={`flex flex-col items-center bg-slate-900/90 backdrop-blur-md border rounded-xl px-3 sm:px-3.5 py-1 shadow-lg transition-transform duration-300 ${
+          wavePulse
+            ? "scale-105 border-amber-400/90"
+            : "scale-100 border-slate-700/80"
+        }`}
+      >
         <span className="text-[10px] font-black tracking-widest text-amber-400 uppercase font-mono">
           Wave {currentWave}
         </span>
@@ -720,15 +748,19 @@ export default function DodgeArenaGame({
           : "w-full max-w-lg mx-auto flex items-center justify-between pointer-events-none px-2.5 sm:px-4 py-1"
       }
     >
-      <button
+      <TactileSurface
+        as="button"
         type="button"
-        onClick={handleBackToModeSelect}
+        onClick={() => {
+          haptics.tap();
+          handleBackToModeSelect();
+        }}
         className="pointer-events-auto px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 active:bg-slate-600 border border-slate-600/80 text-[11px] sm:text-xs font-semibold text-slate-200 hover:text-white shadow-sm transition active:scale-95 cursor-pointer backdrop-blur-md flex items-center gap-1"
         aria-label="Change Mode"
       >
         <span>←</span>
         <span>Modes</span>
-      </button>
+      </TactileSurface>
 
       {!isOverlay && (
         <span className="text-[11px] text-slate-400 font-medium px-2 text-center">
@@ -739,15 +771,19 @@ export default function DodgeArenaGame({
       )}
 
       {selectedMode !== "online" && (
-        <button
+        <TactileSurface
+          as="button"
           type="button"
-          onClick={handleRestart}
+          onClick={() => {
+            haptics.tap();
+            handleRestart();
+          }}
           className="pointer-events-auto px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 active:bg-slate-600 border border-slate-600/80 text-[11px] sm:text-xs font-semibold text-slate-200 hover:text-white shadow-sm transition active:scale-95 cursor-pointer backdrop-blur-md flex items-center gap-1"
           aria-label="Reset Match"
         >
           <span>↺</span>
           <span>Reset</span>
-        </button>
+        </TactileSurface>
       )}
     </div>
   );
@@ -907,13 +943,17 @@ export default function DodgeArenaGame({
                         </span>
                       )}
                       {selectedMode !== "online" && (
-                        <button
+                        <TactileSurface
+                          as="button"
                           type="button"
-                          onClick={handleStartImmediately}
-                          className="mt-1 text-[10px] text-amber-400 hover:text-amber-300 underline cursor-pointer"
+                          onClick={() => {
+                            haptics.tap();
+                            handleStartImmediately();
+                          }}
+                          className="mt-1 px-2 py-0.5 rounded-md text-[10px] text-amber-400 hover:text-amber-300 underline cursor-pointer"
                         >
                           Tap here to start immediately
-                        </button>
+                        </TactileSurface>
                       )}
                     </div>
                   </div>

@@ -2,7 +2,13 @@
 
 import { useRef, useState, useCallback } from "react";
 import type { GameMetadata } from "@/platform/registry/types";
-import type { GameLifecycle, GameMode, IGameController } from "@/games/common/types";
+import type {
+  GameLifecycle,
+  GameMode,
+  IGameController,
+  TurnAccent,
+  TurnAuraTheme,
+} from "@/games/common/types";
 import { GameHUD } from "./GameHUD";
 import { GameHost } from "./GameHost";
 import { PauseModal } from "./PauseModal";
@@ -10,6 +16,36 @@ import { useGameFullscreenLifecycle } from "@/platform/fullscreen/useFullscreen"
 
 interface GameContainerProps {
   game: GameMetadata;
+}
+
+interface AuraPaletteConfig {
+  id: TurnAuraTheme;
+  primaryRgb: string;
+  secondaryRgb: string;
+}
+
+const AURA_LAYERS: readonly AuraPaletteConfig[] = [
+  { id: "orange", primaryRgb: "224, 83, 10", secondaryRgb: "249, 115, 22" },
+  { id: "blue", primaryRgb: "37, 99, 235", secondaryRgb: "56, 189, 248" },
+  { id: "green", primaryRgb: "22, 163, 74", secondaryRgb: "74, 222, 128" },
+  { id: "yellow", primaryRgb: "234, 179, 8", secondaryRgb: "250, 204, 21" },
+] as const;
+
+function resolveTurnTheme(turnPlayer: TurnAccent | null): TurnAuraTheme | null {
+  switch (turnPlayer) {
+    case "X":
+    case "red":
+      return "orange";
+    case "O":
+    case "blue":
+      return "blue";
+    case "green":
+      return "green";
+    case "yellow":
+      return "yellow";
+    default:
+      return null;
+  }
 }
 
 export function GameContainer({ game }: GameContainerProps) {
@@ -23,7 +59,10 @@ export function GameContainer({ game }: GameContainerProps) {
   const [selectedMode] = useState<GameMode>(
     game.supportedModes[0] || "local-2p"
   );
-  const [turnPlayer, setTurnPlayer] = useState<"X" | "O" | null>(null);
+  const [turnPlayer, setTurnPlayer] = useState<TurnAccent | null>(null);
+
+  const activeTheme: TurnAuraTheme | null =
+    lifecycle === "playing" ? resolveTurnTheme(turnPlayer) : null;
 
   // Pause / Resume callbacks
   const handlePause = useCallback(() => {
@@ -58,30 +97,56 @@ export function GameContainer({ game }: GameContainerProps) {
       ref={shellRef}
       className="active-game-shell relative flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#f7f6f2]"
     >
-      <GameHUD lifecycle={lifecycle} onPause={handlePause} onRestart={handleRestart} />
+      {/* Layered GPU-composited ambient turn auras (opacity-only cross-fade) */}
+      {AURA_LAYERS.map((layer) => {
+        const isActive = activeTheme === layer.id;
+        return (
+          <div
+            key={layer.id}
+            data-active={isActive ? "true" : "false"}
+            className="turn-aura-layer pointer-events-none absolute inset-0 z-[1] overflow-hidden"
+            style={{ opacity: isActive ? 1 : 0 }}
+            aria-hidden="true"
+          >
+            {/* 1. Luminous 4-edge Perimeter Vignette (strongest at top & bottom) */}
+            <div
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background: [
+                  `linear-gradient(to bottom, rgba(${layer.primaryRgb}, 0.25) 0%, rgba(${layer.secondaryRgb}, 0.09) 18%, transparent 42%)`,
+                  `linear-gradient(to top, rgba(${layer.primaryRgb}, 0.28) 0%, rgba(${layer.secondaryRgb}, 0.1) 20%, transparent 45%)`,
+                  `linear-gradient(to right, rgba(${layer.primaryRgb}, 0.16) 0%, transparent 24%)`,
+                  `linear-gradient(to left, rgba(${layer.primaryRgb}, 0.16) 0%, transparent 24%)`,
+                ].join(", "),
+              }}
+            />
+
+            {/* 2. Breathing Corner Ambient Orbs */}
+            <div
+              className="turn-ambient-orb pointer-events-none absolute -top-24 -left-24 h-80 w-80 sm:h-[420px] sm:w-[420px] rounded-full"
+              style={{
+                background: `radial-gradient(circle, rgba(${layer.secondaryRgb}, 0.24) 0%, rgba(${layer.primaryRgb}, 0.08) 45%, transparent 72%)`,
+              }}
+            />
+            <div
+              className="turn-ambient-orb turn-ambient-orb-alt pointer-events-none absolute -bottom-28 -right-24 h-88 w-88 sm:h-[460px] sm:w-[460px] rounded-full"
+              style={{
+                background: `radial-gradient(circle, rgba(${layer.primaryRgb}, 0.26) 0%, rgba(${layer.secondaryRgb}, 0.09) 46%, transparent 74%)`,
+              }}
+            />
+          </div>
+        );
+      })}
+
+      <GameHUD
+        lifecycle={lifecycle}
+        onPause={handlePause}
+        onRestart={handleRestart}
+        turnTheme={activeTheme}
+      />
 
       {/* Active Game Cartridge Frame */}
-      <div className="active-game-stage relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
-        {/* Player turn atmosphere — two-layer composite inset for clear on-device visibility */}
-        <div
-          className="active-turn-atmosphere active-turn-orange absolute inset-0 pointer-events-none transition-opacity duration-[450ms] ease-out"
-          style={{
-            boxShadow:
-              "inset 0 0 36px 2px rgba(224, 83, 10, 0.07), inset 0 0 80px 10px rgba(224, 83, 10, 0.035)",
-            opacity: lifecycle === "playing" && turnPlayer === "X" ? 1 : 0,
-          }}
-          aria-hidden="true"
-        />
-        <div
-          className="active-turn-atmosphere active-turn-blue absolute inset-0 pointer-events-none transition-opacity duration-[450ms] ease-out"
-          style={{
-            boxShadow:
-              "inset 0 0 36px 2px rgba(37, 99, 235, 0.07), inset 0 0 80px 10px rgba(37, 99, 235, 0.035)",
-            opacity: lifecycle === "playing" && turnPlayer === "O" ? 1 : 0,
-          }}
-          aria-hidden="true"
-        />
-
+      <div className="active-game-stage relative z-10 flex min-h-0 flex-1 items-center justify-center overflow-hidden">
         <GameHost
           gameId={game.id}
           mode={selectedMode}

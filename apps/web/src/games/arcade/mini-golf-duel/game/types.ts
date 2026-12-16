@@ -108,9 +108,20 @@ export interface MiniGolfScoreCard {
   blue: number[];
 }
 
+export interface MiniGolfTurnReadyInfo {
+  player: MiniGolfPlayer;
+  holeIndex: number;
+  ballPosition: Vector2;
+  holePosition: Vector2;
+  strokes: number;
+}
+
 export interface MiniGolfCallbacks {
   onScoreUpdate?: (scores: MiniGolfScoreCard) => void;
   onTurnChange?: (player: MiniGolfPlayer | null) => void;
+  onTurnReady?: (info: MiniGolfTurnReadyInfo) => void;
+  onShotMotionChange?: (inProgress: boolean) => void;
+  onAimAngleChange?: (angleRad: number) => void;
   onHoleChange?: (holeIndex: number) => void;
   onGameOver?: (result: {
     winner: MiniGolfPlayer | "draw";

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useReducer, useCallback, useRef, useState } from "react";
+import { useEffect, useMemo, useReducer, useCallback, useRef, useState } from "react";
 import type { GameHostProps, IGameController } from "@/games/common/types";
 import { GameModeSelector, type GameModeOption } from "@/components/game-ui/GameModeSelector";
 import { GameResultPopup } from "@/components/game-ui/GameResultPopup";
@@ -8,6 +8,7 @@ import { createInitialState, connectFourReducer } from "../logic/reducer";
 import { requestBotMove, terminateBotWorker, type BotDifficulty } from "../bot/botService";
 import { consumeStartingPlayer } from "@/games/common/startingPlayer";
 import { ConnectFourCell } from "./ConnectFourCell";
+import { ConnectFourDisc } from "./ConnectFourDisc";
 import { WinningLine } from "./WinningLine";
 import { soundManager } from "@/platform/audio";
 import { getLandingRow, isColumnFull, isValidColumn } from "../logic/rules";
@@ -16,10 +17,12 @@ import {
   createInitialDropPhysics,
   stepDropPhysics,
 } from "../logic/dropPhysics";
-import type { Player } from "../logic/types";
+import { COLUMNS, ROWS, type Player } from "../logic/types";
 import { createResultSoundGuard, getResultSound } from "@/games/common/resultSound";
 import { useOnlineConnectFour } from "@/platform/multiplayer/useOnlineConnectFour";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
+import { useBoardShockwave } from "@/components/game-ui/tactile/useBoardShockwave";
+import { haptics } from "@/platform/haptics/haptics";
 
 interface SessionConfig {
   mode: "1v1" | "vs-bot" | "online";
@@ -101,6 +104,24 @@ export default function ConnectFourGame({
   const online = useOnlineConnectFour();
   const lastProcessedMoveCountRef = useRef<number>(0);
 
+  const {
+    triggerWave,
+    clearShockwave,
+    getCellEffects,
+    boardKickClass,
+    boardKickStyle,
+  } = useBoardShockwave(ROWS, COLUMNS);
+  const prevVisibleBoardRef = useRef<(Player | null)[]>(Array(42).fill(null));
+  const prevMatchOverRef = useRef<boolean>(false);
+  const isMountedRef = useRef<boolean>(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   /**
    * Cancels any in-flight bot request and animation frame, and clears the
    * active-drop state. Call this before every mode transition or match reset.
@@ -113,7 +134,10 @@ export default function ConnectFourGame({
     }
     isDropActiveRef.current = false;
     setActiveDrop(null);
-  }, []);
+    clearShockwave();
+    setHoveredCol(null);
+    setFocusedCol(null);
+  }, [clearShockwave]);
 
   useEffect(() => {
     void soundManager.preloadResultSounds();
@@ -222,9 +246,9 @@ export default function ConnectFourGame({
         soundManager.play("dropBall");
 
         const colEl = columnRefs.current[col];
-        const columnHeight = colEl?.clientHeight ?? 300;
+        const columnHeight = colEl?.getBoundingClientRect().height ?? 300;
         const cellDiameter =
-          colEl?.firstElementChild?.clientHeight ?? Math.round(columnHeight / 7);
+          colEl?.firstElementChild?.getBoundingClientRect().height ?? columnHeight / 7;
 
         const { startY, getTargetY } = calculateRowGeometry(columnHeight, cellDiameter);
         const targetY = getTargetY(targetRow);
@@ -290,11 +314,11 @@ export default function ConnectFourGame({
       // Play drop-ball sound exactly once for each valid move
       soundManager.play("dropBall");
 
-      // Measure column geometry for physics
+      // Measure column geometry for subpixel-accurate physics
       const colEl = columnRefs.current[col];
-      const columnHeight = colEl?.clientHeight ?? 300;
+      const columnHeight = colEl?.getBoundingClientRect().height ?? 300;
       const cellDiameter =
-        colEl?.firstElementChild?.clientHeight ?? Math.round(columnHeight / 7);
+        colEl?.firstElementChild?.getBoundingClientRect().height ?? columnHeight / 7;
 
       const { startY, getTargetY } = calculateRowGeometry(columnHeight, cellDiameter);
       const targetY = getTargetY(targetRow);
@@ -554,6 +578,94 @@ export default function ConnectFourGame({
     executeMove(column);
   };
 
+  // ── Derived Active Match State & Landing Shockwave Observer (before early returns) ──
+  const isOnline = sessionConfig.mode === "online";
+  const currentBoard = useMemo(
+    () => (isOnline ? online.gameState?.board ?? Array<Player | null>(42).fill(null) : state.board),
+    [isOnline, online.gameState?.board, state.board]
+  );
+  const visibleBoard = useMemo(
+    () =>
+      currentBoard.map((cell, idx) => {
+        if (!isOnline || !activeDrop) return cell;
+        const row = Math.floor(idx / COLUMNS);
+        const col = idx % COLUMNS;
+        if (activeDrop.column === col && activeDrop.targetRow === row) {
+          return null;
+        }
+        return cell;
+      }),
+    [currentBoard, isOnline, activeDrop]
+  );
+
+  const currentColumnCounts = isOnline
+    ? online.gameState?.columnCounts ?? [0, 0, 0, 0, 0, 0, 0]
+    : state.columnCounts;
+  const currentStatus = isOnline ? online.gameState?.status ?? "waiting" : state.status;
+  const currentWinner = isOnline ? online.winnerDisc : state.winner;
+  const currentWinningLine = isOnline ? online.gameState?.winningLine : state.winningLine;
+  const matchOver = isOnline ? isOnlineGameOver : isGameOver;
+  const hasWinner = currentStatus === "won" && Boolean(currentWinner);
+  const activeTurnPlayer: Player = isOnline
+    ? online.gameState?.currentPlayer ?? "R"
+    : state.currentPlayer;
+
+  // Observe visible disc landings (after dropPhysics completes) across all modes
+  useEffect(() => {
+    const prev = prevVisibleBoardRef.current;
+    const prevOver = prevMatchOverRef.current;
+
+    const landedIndices: number[] = [];
+    let prevFilled = 0;
+    let nextFilled = 0;
+
+    for (let i = 0; i < visibleBoard.length; i += 1) {
+      if (prev[i] !== null) prevFilled += 1;
+      if (visibleBoard[i] !== null) nextFilled += 1;
+      if (prev[i] === null && visibleBoard[i] !== null) {
+        landedIndices.push(i);
+      }
+    }
+
+    prevVisibleBoardRef.current = visibleBoard;
+    prevMatchOverRef.current = matchOver;
+
+    if (nextFilled === 0 && prevFilled > 0) {
+      const rafId = window.requestAnimationFrame(() => {
+        if (isMountedRef.current) clearShockwave();
+      });
+      return () => window.cancelAnimationFrame(rafId);
+    }
+
+    const wonNow = !prevOver && matchOver && Boolean(currentWinner);
+
+    if (landedIndices.length === 1) {
+      const idx = landedIndices[0];
+      const disc = visibleBoard[idx];
+      if (disc) {
+        const row = Math.floor(idx / COLUMNS);
+        const col = idx % COLUMNS;
+        const isHeavyBoundary = row === ROWS - 1 || col === 0 || col === COLUMNS - 1;
+
+        window.requestAnimationFrame(() => {
+          if (!isMountedRef.current) return;
+          triggerWave({
+            origins: [{ row, col }],
+            kickScale: isHeavyBoundary ? 1.15 : 1,
+          });
+          haptics.place();
+          if (wonNow) {
+            haptics.win();
+          }
+        });
+      }
+    } else if (wonNow) {
+      window.requestAnimationFrame(() => {
+        haptics.win();
+      });
+    }
+  }, [visibleBoard, matchOver, currentWinner, triggerWave, clearShockwave]);
+
   // ── Mode selection overlay ──────────────────────────────────────────────────
   if (inModeSelection) {
     return (
@@ -594,15 +706,6 @@ export default function ConnectFourGame({
   }
 
   // ── Active Match Rendering ──────────────────────────────────────────────────
-  const isOnline = sessionConfig.mode === "online";
-  const currentBoard = isOnline ? online.gameState?.board ?? Array(42).fill(null) : state.board;
-  const currentColumnCounts = isOnline
-    ? online.gameState?.columnCounts ?? [0, 0, 0, 0, 0, 0, 0]
-    : state.columnCounts;
-  const currentStatus = isOnline ? online.gameState?.status ?? "waiting" : state.status;
-  const currentWinner = isOnline ? online.winnerDisc : state.winner;
-  const currentWinningLine = isOnline ? online.gameState?.winningLine : state.winningLine;
-  const matchOver = isOnline ? isOnlineGameOver : isGameOver;
 
   const winningIndices = currentWinningLine ? new Set(currentWinningLine.line) : null;
 
@@ -634,8 +737,31 @@ export default function ConnectFourGame({
     ? "#e0530a"
     : "#2563eb";
 
+  const previewCol = hoveredCol ?? focusedCol;
+  const canPreviewAnyCol =
+    !matchOver &&
+    !activeDrop &&
+    (isOnline
+      ? currentStatus === "in_progress" &&
+        online.isMyTurn &&
+        online.isOpponentConnected &&
+        !online.isMatchPaused
+      : state.status === "in_progress" &&
+        !(sessionConfig.mode === "vs-bot" && state.currentPlayer === "Y"));
+
+  const player1Active = !matchOver && activeTurnPlayer === "R";
+  const player2Active = !matchOver && activeTurnPlayer === "Y";
+  const player1Label = isOnline ? (online.myDisc === "R" ? "You" : "Opponent") : "Orange";
+  const player2Label = isOnline
+    ? online.myDisc === "Y"
+      ? "You"
+      : "Opponent"
+    : sessionConfig.mode === "vs-bot"
+    ? "Bot"
+    : "Blue";
+
   return (
-    <div className="flex flex-col items-center w-full gap-4 p-2 select-none">
+    <div className="cf-game-root flex flex-col items-center justify-center w-full gap-1.5 sm:gap-2 px-3 py-2 select-none">
       <div className="sr-only" role="status" aria-live="polite">
         {matchOver
           ? resultMessage
@@ -644,61 +770,107 @@ export default function ConnectFourGame({
           : `Player ${state.currentPlayer === "R" ? "1 (Orange)" : "2 (Blue)"}'s turn`}
       </div>
 
-      {/* Online Match Header */}
-      {isOnline && (
-        <div className="w-full max-w-[360px] sm:max-w-[420px] flex items-center justify-between px-1 text-xs">
-          <div className="flex items-center gap-1.5 font-medium text-[#1c1917]">
-            <span
-              className={`w-2 h-2 rounded-full ${
-                online.myDisc === "R" ? "bg-[#e0530a]" : "bg-[#2563eb]"
-              }`}
-            />
-            <span>You: {online.myDisc === "R" ? "Orange" : "Blue"}</span>
+      {/* Top Active Player Pills */}
+      <div className="w-full max-w-[360px] sm:max-w-[440px] grid grid-cols-2 gap-2">
+        <div
+          className={`flex items-center justify-between px-3 py-1.5 rounded-xl border transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            player1Active || (hasWinner && currentWinner === "R")
+              ? "bg-[#fff7ed] border-[#fdba74] text-[#9a3412] scale-[1.03] shadow-xs opacity-100"
+              : "bg-white/85 border-[#e6e3dc] text-[#6b665f] scale-[0.98] opacity-70"
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#e0530a] shrink-0" aria-hidden="true" />
+            <span className="text-xs font-semibold truncate">{player1Label}</span>
           </div>
-
-          <div>
-            {!online.isOpponentConnected ? (
-              <span className="text-[11px] text-[#e0530a] font-medium animate-pulse">
-                Opponent disconnected
-              </span>
-            ) : online.gameState?.status === "in_progress" ? (
-              <span
-                className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${
-                  online.isMyTurn
-                    ? "bg-[#fef3c7] text-[#92400e]"
-                    : "bg-[#f3f4f6] text-[#6b7280]"
-                }`}
-              >
-                {online.isMyTurn ? "Your Turn" : "Opponent's Turn"}
-              </span>
-            ) : null}
-          </div>
+          {player1Active && (
+            <span className="relative flex h-2 w-2 shrink-0 ml-1" aria-hidden="true">
+              <span className="animate-ping motion-reduce:animate-none absolute inline-flex h-full w-full rounded-full bg-[#e0530a] opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-[#e0530a]" />
+            </span>
+          )}
+          {hasWinner && currentWinner === "R" && (
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#e0530a]">Win</span>
+          )}
         </div>
+
+        <div
+          className={`flex items-center justify-between px-3 py-1.5 rounded-xl border transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            player2Active || (hasWinner && currentWinner === "Y")
+              ? "bg-[#eff6ff] border-[#93c5fd] text-[#1d4ed8] scale-[1.03] shadow-xs opacity-100"
+              : "bg-white/85 border-[#e6e3dc] text-[#6b665f] scale-[0.98] opacity-70"
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#2563eb] shrink-0" aria-hidden="true" />
+            <span className="text-xs font-semibold truncate">{player2Label}</span>
+          </div>
+          {player2Active && (
+            <span className="relative flex h-2 w-2 shrink-0 ml-1" aria-hidden="true">
+              <span className="animate-ping motion-reduce:animate-none absolute inline-flex h-full w-full rounded-full bg-[#2563eb] opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-[#2563eb]" />
+            </span>
+          )}
+          {hasWinner && currentWinner === "Y" && (
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#2563eb]">Win</span>
+          )}
+        </div>
+      </div>
+
+      {/* Online Disconnect / Turn Status Strip */}
+      {isOnline && !online.isOpponentConnected && online.disconnectGraceSecondsRemaining === null && (
+        <span className="text-[11px] text-[#e0530a] font-medium animate-pulse">
+          Opponent disconnected
+        </span>
       )}
 
       {/* Opponent Disconnected 30-Second Forfeit Countdown Banner */}
       {isOnline && online.disconnectGraceSecondsRemaining !== null && !isOnlineGameOver && (
-        <div className="w-full max-w-[360px] sm:max-w-[420px] px-3 py-2 bg-[#fff7ed] border border-[#fed7aa] rounded-xl flex items-center justify-between text-xs text-[#c2410c] shadow-xs">
+        <div className="w-full max-w-[360px] sm:max-w-[440px] px-3 py-1.5 bg-[#fff7ed] border border-[#fed7aa] rounded-xl flex items-center justify-between text-xs text-[#c2410c] shadow-xs">
           <div className="flex items-center gap-2">
             <span className="relative flex h-2 w-2">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#ea580c] opacity-75" />
               <span className="relative inline-flex rounded-full h-2 w-2 bg-[#ea580c]" />
             </span>
-            <div className="flex flex-col text-left">
-              <span className="font-semibold text-[#9a3412]">Opponent disconnected</span>
-              <span className="text-[11px] text-[#c2410c]">Waiting for reconnect...</span>
-            </div>
-          </div>
-          <div className="font-mono text-xs font-bold tracking-wider text-[#ea580c] bg-white px-2 py-1 rounded-lg border border-[#fed7aa] shadow-2xs">
-            00:{String(online.disconnectGraceSecondsRemaining).padStart(2, "0")}
+            <span className="font-semibold text-[#9a3412]">
+              Opponent disconnected • 00:{String(online.disconnectGraceSecondsRemaining).padStart(2, "0")}
+            </span>
           </div>
         </div>
       )}
 
-      <div className="active-board-connect relative">
+      {/* Floating Column Preview Disc Row */}
+      <div
+        className="w-full max-w-[540px] px-2 sm:px-3 pointer-events-none"
+        style={{ width: "min(92vw, calc((100dvh - 188px) * 7 / 6), 540px)" }}
+        aria-hidden="true"
+      >
+        <div className="grid grid-cols-7 gap-1.5 sm:gap-2 h-6 sm:h-7 items-center">
+          {Array.from({ length: 7 }).map((_, col) => {
+            const showPreview =
+              canPreviewAnyCol &&
+              previewCol === col &&
+              currentColumnCounts[col] < 6;
+            return (
+              <div key={col} className="flex items-center justify-center h-full">
+                {showPreview && (
+                  <div className="h-5 w-5 sm:h-6 sm:w-6">
+                    <ConnectFourDisc
+                      player={activeTurnPlayer === "R" ? "X" : "O"}
+                      isPreview
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className={`active-board-connect relative ttt-board-frame rounded-2xl overflow-hidden ${boardKickClass}`} style={boardKickStyle}>
         {/* Layer 1: Base board with interactive buttons and static discs (z-0) */}
         <div
-          className="w-full p-2 sm:p-3 bg-[#faf9f6] rounded-2xl border border-[#e6e3dc] shadow-sm aspect-[7/6]"
+          className="w-full p-2 sm:p-3 bg-[#f7f5f0] rounded-2xl aspect-[7/6]"
           role="region"
           aria-label="Connect Four Board"
         >
@@ -723,8 +895,16 @@ export default function ConnectFourGame({
                     columnRefs.current[col] = el;
                   }}
                   type="button"
-                  onClick={() => handleColumnClick(col)}
+                  onClick={() => {
+                    setHoveredCol(null);
+                    handleColumnClick(col);
+                  }}
                   onKeyDown={(e) => handleColumnKeyDown(e, col)}
+                  onPointerDown={() => {
+                    if (!isDisabled) setHoveredCol(col);
+                  }}
+                  onPointerUp={() => setHoveredCol(null)}
+                  onPointerCancel={() => setHoveredCol(null)}
                   onMouseEnter={() => setHoveredCol(col)}
                   onMouseLeave={() => setHoveredCol(null)}
                   onFocus={() => setFocusedCol(col)}
@@ -735,19 +915,18 @@ export default function ConnectFourGame({
                 >
                   {Array.from({ length: 6 }).map((_, row) => {
                     const idx = row * 7 + col;
-                    const isDroppingCell =
-                      isOnline &&
-                      activeDrop &&
-                      activeDrop.column === col &&
-                      activeDrop.targetRow === row;
-                    const value = isDroppingCell ? null : currentBoard[idx];
+                    const value = visibleBoard[idx];
                     const isWinningCell = winningIndices?.has(idx) ?? false;
+                    const fx = getCellEffects(row, col);
 
                     return (
                       <ConnectFourCell
                         key={row}
                         value={value}
                         isWinningCell={isWinningCell}
+                        hasWinner={hasWinner}
+                        motionClass={fx.motionClass}
+                        motionStyle={fx.motionStyle}
                       />
                     );
                   })}
@@ -766,16 +945,16 @@ export default function ConnectFourGame({
                   {col === activeDrop.column && (
                     <div
                       ref={fallingDiscRef}
-                      className={`absolute top-0 left-0 w-full aspect-square rounded-full ${
-                        activeDrop.player === "R"
-                          ? "bg-[#e0530a] shadow-[0_1px_3px_rgba(0,0,0,0.25)]"
-                          : "bg-[#2563eb] shadow-[0_1px_3px_rgba(0,0,0,0.25)]"
-                      }`}
+                      className="absolute top-0 left-0 w-full aspect-square rounded-full"
                       style={{
                         transform: `translate3d(0, ${dropStartY}px, 0)`,
                         willChange: "transform",
                       }}
-                    />
+                    >
+                      <ConnectFourDisc
+                        player={activeDrop.player === "R" ? "X" : "O"}
+                      />
+                    </div>
                   )}
                 </div>
               ))}
@@ -783,55 +962,51 @@ export default function ConnectFourGame({
           </div>
         )}
 
-        {/* Layer 3: Foreground Board Plate with Circular Cutouts (z-20, pointer-events-none, rounded-2xl) */}
+        {/* Layer 3: Sculpted Faceplate with Circular Well Cutouts & Column Guide (z-20) */}
         <div className="absolute inset-0 p-2 sm:p-3 pointer-events-none z-20 rounded-2xl border border-[#e6e3dc]">
-          {/* Edge border plates covering padding perimeter cleanly without overlapping discs */}
-          <div className="absolute top-0 left-0 right-0 h-2 sm:h-3 bg-[#faf9f6] rounded-t-2xl pointer-events-none" />
-          <div className="absolute bottom-0 left-0 right-0 h-2 sm:h-3 bg-[#faf9f6] rounded-b-2xl pointer-events-none" />
-          <div className="absolute top-0 bottom-0 left-0 w-2 sm:w-3 bg-[#faf9f6] rounded-l-2xl pointer-events-none" />
-          <div className="absolute top-0 bottom-0 right-0 w-2 sm:w-3 bg-[#faf9f6] rounded-r-2xl pointer-events-none" />
+          <div className="absolute top-0 left-0 right-0 h-2 sm:h-3 bg-[#f7f5f0] rounded-t-2xl pointer-events-none" />
+          <div className="absolute bottom-0 left-0 right-0 h-2 sm:h-3 bg-[#f7f5f0] rounded-b-2xl pointer-events-none" />
+          <div className="absolute top-0 bottom-0 left-0 w-2 sm:w-3 bg-[#f7f5f0] rounded-l-2xl pointer-events-none" />
+          <div className="absolute top-0 bottom-0 right-0 w-2 sm:w-3 bg-[#f7f5f0] rounded-r-2xl pointer-events-none" />
 
           <div className="grid grid-cols-7 gap-1.5 sm:gap-2 h-full">
             {Array.from({ length: 7 }).map((_, col) => {
               const isColHovered =
                 hoveredCol === col &&
-                (isOnline
-                  ? currentStatus === "in_progress" && online.isMyTurn && !online.isMatchPaused
-                  : state.status === "in_progress" && !(sessionConfig.mode === "vs-bot" && state.currentPlayer === "Y")) &&
-                currentColumnCounts[col] < 6 &&
-                !activeDrop;
-
+                canPreviewAnyCol &&
+                currentColumnCounts[col] < 6;
               const isColFocused = focusedCol === col;
 
               return (
                 <div
                   key={col}
-                  className={`flex flex-col justify-between h-full rounded-xl transition-all duration-150 ${
-                    isColFocused ? "ring-2 ring-[#1c1917] ring-offset-1" : ""
-                  } ${isColHovered ? "bg-[#1c1917]/[0.02]" : ""}`}
-                >
-                  {Array.from({ length: 6 }).map((_, row) => {
-                    const idx = row * 7 + col;
-                    const isWinningCell = winningIndices?.has(idx) ?? false;
-
-                    return (
-                      <div
-                        key={row}
-                        className="relative w-full aspect-square"
-                        style={{
+                  className={`flex flex-col justify-between h-full rounded-xl transition-colors duration-150 ${
+                    isColFocused ? "ring-2 ring-[#1c1917]/70 ring-offset-1" : ""
+                  }`}
+                  style={
+                    isColHovered
+                      ? {
                           background:
-                            "radial-gradient(circle closest-side, transparent 0%, transparent 100%, #faf9f6 100.5%)",
-                          boxShadow: "0 0 0 3px #faf9f6",
-                        }}
-                      >
-                        <div
-                          className={`w-full h-full rounded-full border-2 border-[#e6e3dc]/70 shadow-[inset_0_2px_4px_rgba(0,0,0,0.08)] transition-all duration-150 ${
-                            isWinningCell ? "ring-2 ring-[#1c1917] ring-offset-1" : ""
-                          }`}
-                        />
-                      </div>
-                    );
-                  })}
+                            activeTurnPlayer === "R"
+                              ? "linear-gradient(to bottom, rgba(224, 83, 10, 0.08), rgba(224, 83, 10, 0.02))"
+                              : "linear-gradient(to bottom, rgba(37, 99, 235, 0.08), rgba(37, 99, 235, 0.02))",
+                        }
+                      : undefined
+                  }
+                >
+                  {Array.from({ length: 6 }).map((_, row) => (
+                    <div
+                      key={row}
+                      className="relative w-full aspect-square"
+                      style={{
+                        background:
+                          "radial-gradient(circle closest-side, transparent 0%, transparent 99%, #f7f5f0 100%)",
+                        boxShadow: "0 0 0 3px #f7f5f0",
+                      }}
+                    >
+                      <div className="w-full h-full rounded-full border border-[#e6e3dc]/70 shadow-[inset_0_2px_4px_rgba(28,25,23,0.08)]" />
+                    </div>
+                  ))}
                 </div>
               );
             })}
@@ -871,13 +1046,14 @@ export default function ConnectFourGame({
       </div>
 
       {/* Bottom Actions Area */}
-      <div className="w-full max-w-[360px] sm:max-w-[420px] flex items-center justify-between px-1 min-h-[32px]">
+      <div className="cf-action-bar w-full max-w-[360px] sm:max-w-[440px] flex items-center justify-between px-1 min-h-[32px]">
         {isOnline ? (
           !isOnlineGameOver ? (
             <div className="w-full flex items-center justify-between text-xs">
               <button
                 type="button"
                 onClick={() => {
+                  haptics.tap();
                   soundManager.play("buttonClick");
                   handleReturnToModes();
                 }}
@@ -895,6 +1071,7 @@ export default function ConnectFourGame({
               <button
                 type="button"
                 onClick={() => {
+                  haptics.tap();
                   soundManager.play("buttonClick");
                   handleReturnToModes();
                 }}
@@ -906,6 +1083,7 @@ export default function ConnectFourGame({
               <button
                 type="button"
                 onClick={() => {
+                  haptics.tap();
                   soundManager.play("buttonClick");
                   online.requestRematch();
                 }}
@@ -924,6 +1102,7 @@ export default function ConnectFourGame({
             <button
               type="button"
               onClick={() => {
+                haptics.tap();
                 soundManager.play("buttonClick");
                 handleReturnToModes();
               }}
@@ -935,10 +1114,11 @@ export default function ConnectFourGame({
             <button
               type="button"
               onClick={() => {
+                haptics.tap();
                 soundManager.play("buttonClick");
                 startFreshMatch();
               }}
-              className="px-3.5 py-1 text-xs font-medium text-[#6b665f] sm:hover:text-[#1c1917] bg-white sm:hover:bg-[#faf9f6] active:bg-[#f0eee9] border border-[#e6e3dc] rounded-lg transition shadow-xs cursor-pointer"
+              className="tactile-btn px-3.5 py-1 text-xs font-medium text-[#6b665f] sm:hover:text-[#1c1917] bg-white sm:hover:bg-[#faf9f6] active:bg-[#f0eee9] border border-[#e6e3dc] rounded-lg cursor-pointer"
             >
               Reset
             </button>
@@ -948,6 +1128,7 @@ export default function ConnectFourGame({
             <button
               type="button"
               onClick={() => {
+                haptics.tap();
                 soundManager.play("buttonClick");
                 handleReturnToModes();
               }}

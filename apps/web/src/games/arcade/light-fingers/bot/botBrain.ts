@@ -6,6 +6,7 @@ interface BotTargetIntent {
   targetItemId: string;
   reactionTimer: number; // counts down to 0 before grabbing
   state: "waiting" | "grabbing" | "dragging";
+  hasLatched: boolean;
   currentX: number;
   currentY: number;
 }
@@ -37,10 +38,15 @@ export class BotBrain {
     const actions: LightFingersAction[] = [];
     const config = BOT_CONFIG[this.difficulty] || BOT_CONFIG.medium;
 
-    // 1. Clean up invalid intents (items collected, destroyed, or ripped)
-    const activeItemIds = new Set(state.items.map((i) => i.id));
+    // 1. Clean up invalid intents (items collected, destroyed, ripped, or lost in tug-of-war)
+    const activeItemsById = new Map(state.items.map((item) => [item.id, item]));
     for (const [touchId, intent] of this.intents.entries()) {
-      if (!activeItemIds.has(intent.targetItemId)) {
+      const target = activeItemsById.get(intent.targetItemId);
+      const stillHeldByBot = target
+        ? target.grabbedBy.some((g) => g.playerId === "blue" && g.touchId === touchId)
+        : false;
+
+      if (!target || (intent.hasLatched && !stillHeldByBot)) {
         if (intent.state === "dragging" || intent.state === "grabbing") {
           actions.push({
             type: "POINTER_UP",
@@ -49,6 +55,8 @@ export class BotBrain {
           });
         }
         this.intents.delete(touchId);
+      } else if (stillHeldByBot) {
+        intent.hasLatched = true;
       }
     }
 
@@ -81,6 +89,7 @@ export class BotBrain {
           targetItemId: chosenItem.id,
           reactionTimer: delay,
           state: "waiting",
+          hasLatched: false,
           currentX: chosenItem.x,
           currentY: chosenItem.y,
         });
@@ -114,8 +123,7 @@ export class BotBrain {
       } else if (intent.state === "grabbing" || intent.state === "dragging") {
         intent.state = "dragging";
 
-        // Drag toward Blue Vault at top in BOTH X and Y
-        // Destination is distributed along the vault entrance
+        // Drag toward Blue Vault in BOTH X and Y, keeping pull lead realistic around targetItem
         const slotOffset = ((Math.abs(touchId) % 5) - 2) * 50;
         const targetX = 300 + slotOffset;
         const targetY = VAULT_TOP_Y - 25;
@@ -131,6 +139,16 @@ export class BotBrain {
         } else {
           intent.currentX += (dx / dist) * moveDist;
           intent.currentY += (dy / dist) * moveDist;
+        }
+
+        // Prevent virtual bot claw from pulling unrealistically far ahead when contested
+        const maxLeadFromItem = 85;
+        const itemDx = intent.currentX - targetItem.x;
+        const itemDy = intent.currentY - targetItem.y;
+        const itemDist = Math.hypot(itemDx, itemDy);
+        if (itemDist > maxLeadFromItem && itemDist > 0.01) {
+          intent.currentX = targetItem.x + (itemDx / itemDist) * maxLeadFromItem;
+          intent.currentY = targetItem.y + (itemDy / itemDist) * maxLeadFromItem;
         }
 
         actions.push({

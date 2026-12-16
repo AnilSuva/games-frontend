@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 import { MAX_PARTICIPANTS } from "../config";
 import type { Participant } from "../types";
 
@@ -32,14 +33,15 @@ export function ParticipantList({
             {participants.length} of {MAX_PARTICIPANTS}
           </p>
         </div>
-        <button
+        <TactileSurface
+          as="button"
           type="button"
           onClick={onClear}
           disabled={isSpinning || participants.length === 0}
-          className="min-h-9 rounded-lg px-3 py-1.5 text-xs font-medium text-[#6b665f] transition-colors hover:bg-[#f7f6f2] active:bg-[#eeece6] disabled:opacity-40"
+          className="min-h-9 rounded-lg px-3 py-1.5 text-xs font-medium text-[#6b665f] transition-colors hover:bg-[#f7f6f2] active:bg-[#eeece6] disabled:opacity-40 cursor-pointer"
         >
           Clear all
-        </button>
+        </TactileSurface>
       </div>
 
       {children}

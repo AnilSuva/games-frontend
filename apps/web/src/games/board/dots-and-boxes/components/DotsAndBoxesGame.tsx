@@ -15,6 +15,7 @@ import { useOnlineDotsBoxes } from "@/platform/multiplayer/useOnlineDotsBoxes";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
 import type { Edge, PlatformPlayer } from "../logic/types";
 import { canClaimEdge } from "../logic/moves";
+import { haptics } from "@/platform/haptics/haptics";
 
 interface SessionConfig {
   mode: "1v1" | "vs-bot" | "online";
@@ -252,15 +253,18 @@ export default function DotsAndBoxesGame({
     [inModeSelection, isGameOver, sessionConfig.mode, online, state]
   );
 
-  // Play box completion sound when boxes scored
+  // Play box completion sound across local, bot, AND online modes
+  const totalBoxScore =
+    sessionConfig.mode === "online" && online.gameState
+      ? online.gameState.scores.orange + online.gameState.scores.blue
+      : state.scores.orange + state.scores.blue;
   const prevScoredTotalRef = useRef<number>(0);
   useEffect(() => {
-    const currentScored = state.scores.orange + state.scores.blue;
-    if (currentScored > prevScoredTotalRef.current) {
+    if (totalBoxScore > prevScoredTotalRef.current) {
       soundManager.play("tileBreak");
     }
-    prevScoredTotalRef.current = currentScored;
-  }, [state.scores.orange, state.scores.blue]);
+    prevScoredTotalRef.current = totalBoxScore;
+  }, [totalBoxScore]);
 
   // Bot move loop
   useEffect(() => {
@@ -410,6 +414,15 @@ export default function DotsAndBoxesGame({
     onReady?.(controller);
   }, [onReady]);
 
+  const onlineMoveCount = online.gameState?.moveCount ?? 0;
+  const prevOnlineMoveCountRef = useRef<number>(0);
+  useEffect(() => {
+    if (sessionConfig.mode === "online" && onlineMoveCount > prevOnlineMoveCountRef.current) {
+      soundManager.play("buttonClick");
+    }
+    prevOnlineMoveCountRef.current = onlineMoveCount;
+  }, [sessionConfig.mode, onlineMoveCount]);
+
   // Online active match data extraction
   const onlineBoardState = online.gameState
     ? {
@@ -438,7 +451,7 @@ export default function DotsAndBoxesGame({
     : null;
 
   return (
-    <div className="relative flex flex-col items-center justify-center w-full min-h-[500px] p-3 sm:p-4 select-none">
+    <div className="dab-game-root relative flex flex-col items-center justify-center w-full h-full p-3 sm:p-4 select-none">
       {/* 1. Mode Selection Overlay */}
       {inModeSelection && (
         <GameModeSelector
@@ -447,6 +460,9 @@ export default function DotsAndBoxesGame({
           footer={PLAYER_COLOR_FOOTER}
           onSelectMode={handleSelectMode}
           onSelectConfiguredMode={handleSelectConfiguredMode}
+          onScreenChange={(screen) =>
+            onLifecycleChange?.(screen === "config" ? "configuration" : "pre-game")
+          }
         />
       )}
 
@@ -469,7 +485,7 @@ export default function DotsAndBoxesGame({
         (sessionConfig.mode !== "online" ||
           online.connectionState === "in_game" ||
           onlineBoardState) && (
-          <div className="w-full max-w-[480px] flex flex-col items-center animate-in fade-in duration-300">
+          <div className="w-full max-w-[460px] flex flex-col items-center">
             {/* Header / Score Badges */}
             <ScoreHeader
               state={sessionConfig.mode === "online" && onlineBoardState ? onlineBoardState : state}
@@ -497,9 +513,41 @@ export default function DotsAndBoxesGame({
               }
             />
 
+            {/* Bottom mode / reset strip */}
+            <div className="dab-action-bar w-full max-w-[440px] flex items-center justify-between px-1 mt-2 min-h-[32px]">
+              <button
+                type="button"
+                onClick={() => {
+                  haptics.tap();
+                  soundManager.play("buttonClick");
+                  handleReturnToModes();
+                }}
+                className="text-[11px] text-[#6b665f] sm:hover:text-[#1c1917] cursor-pointer p-1"
+              >
+                ← {sessionConfig.mode === "online" ? "Leave Room" : "Modes"}
+              </button>
+              {sessionConfig.mode === "online" && online.room ? (
+                <span className="text-[11px] font-mono text-[#9c978e]">
+                  Room: {online.room.roomCode}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    haptics.tap();
+                    soundManager.play("buttonClick");
+                    startFreshMatch();
+                  }}
+                  className="tactile-btn px-3 py-1 text-xs font-medium text-[#6b665f] sm:hover:text-[#1c1917] bg-white border border-[#e6e3dc] rounded-lg cursor-pointer"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+
             {/* Online match paused indicator */}
             {sessionConfig.mode === "online" && online.isMatchPaused && (
-              <div className="mt-3 px-4 py-2 bg-amber-500/20 border border-amber-500/40 rounded-xl text-amber-200 text-xs font-medium text-center">
+              <div className="mt-2 px-4 py-1.5 bg-[#fff7ed] border border-[#fed7aa] rounded-xl text-[#9a3412] text-xs font-medium text-center">
                 Opponent disconnected. Waiting {online.remainingGraceSeconds}s for reconnection...
               </div>
             )}

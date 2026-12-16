@@ -4,18 +4,30 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import type { GameHostProps } from "@/games/common/types";
 import { GameModeSelector, type GameModeOption } from "@/components/game-ui/GameModeSelector";
 import { GameResultPopup } from "@/components/game-ui/GameResultPopup";
+import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 import { soundManager } from "@/platform/audio";
+import { haptics } from "@/platform/haptics/haptics";
 import { createResultSoundGuard, getResultSound } from "@/games/common/resultSound";
 import { observePhaserResize } from "@/games/common/phaserResize";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
 import { useOnlineMiniGolf } from "@/platform/multiplayer/useOnlineMiniGolf";
 import { GAME_HEIGHT, GAME_WIDTH, MAX_STROKES_PER_HOLE, TOTAL_HOLES } from "../config/constants";
 import { COURSES } from "../game/courses";
+import {
+  type AimStep,
+  DEFAULT_POWER_RATIO,
+  clampPowerRatio,
+  computeDefaultHoleAngle,
+  getPowerThresholdIndex,
+  nudgeAngle,
+} from "../logic/aimControls";
+import { MiniGolfControlDock } from "./MiniGolfControlDock";
 import type {
   BotDifficulty,
   MiniGolfGameMode,
   MiniGolfPlayer,
   MiniGolfScoreCard,
+  MiniGolfTurnReadyInfo,
 } from "../game/types";
 
 const MINI_GOLF_MODES: GameModeOption[] = [
@@ -68,6 +80,20 @@ export default function MiniGolfGame({
   const [selectedMode, setSelectedMode] = useState<MiniGolfGameMode>("1v1");
   const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>("medium");
   const [isPopupDismissed, setIsPopupDismissed] = useState<boolean>(false);
+
+  // Two-step control state (Step 1: aiming angle, Step 2: horizontal power bar)
+  const [aimStep, setAimStep] = useState<AimStep>("aiming");
+  const [powerRatio, setPowerRatio] = useState<number>(DEFAULT_POWER_RATIO);
+  const [isShotInProgress, setIsShotInProgress] = useState<boolean>(false);
+  const [submittedOnlineShot, setSubmittedOnlineShot] = useState<{
+    turnKey: string;
+    errorBaseline: string | null;
+  } | null>(null);
+  const [isPaused, setIsPaused] = useState<boolean>(false);
+
+  const aimStepRef = useRef<AimStep>("aiming");
+  const aimAngleRef = useRef<number>(-Math.PI / 2);
+  const powerRatioRef = useRef<number>(DEFAULT_POWER_RATIO);
 
   // Local match state
   const [localCurrentHole, setLocalCurrentHole] = useState<number>(0);
@@ -230,6 +256,31 @@ export default function MiniGolfGame({
                 player === "orange" ? "X" : player === "blue" ? "O" : null
               );
             },
+            onTurnReady: (info: MiniGolfTurnReadyInfo) => {
+              if (!isMounted) return;
+              const defaultAngle = computeDefaultHoleAngle(
+                info.ballPosition.x,
+                info.ballPosition.y,
+                info.holePosition.x,
+                info.holePosition.y
+              );
+              aimStepRef.current = "aiming";
+              aimAngleRef.current = defaultAngle;
+              powerRatioRef.current = DEFAULT_POWER_RATIO;
+              setAimStep("aiming");
+              setPowerRatio(DEFAULT_POWER_RATIO);
+            },
+            onShotMotionChange: (moving: boolean) => {
+              if (!isMounted) return;
+              setIsShotInProgress(moving);
+              if (moving) {
+                setSubmittedOnlineShot(null);
+              }
+            },
+            onAimAngleChange: (angleRad: number) => {
+              if (!isMounted) return;
+              aimAngleRef.current = angleRad;
+            },
             onHoleChange: (holeIdx: number) => {
               if (!isMounted) return;
               setLocalCurrentHole(holeIdx);
@@ -282,7 +333,24 @@ export default function MiniGolfGame({
         sceneRef.current = scene;
 
         callbacksRef.current.onReady({
+          pause: () => {
+            setIsPaused(true);
+            scene.setPausedState(true);
+          },
+          resume: () => {
+            setIsPaused(false);
+            scene.setPausedState(false);
+          },
           restart: () => {
+            setIsPaused(false);
+            scene.setPausedState(false);
+            setIsShotInProgress(false);
+            setSubmittedOnlineShot(null);
+            aimStepRef.current = "aiming";
+            powerRatioRef.current = DEFAULT_POWER_RATIO;
+            setAimStep("aiming");
+            setPowerRatio(DEFAULT_POWER_RATIO);
+
             if (selectedMode === "online") {
               onlineRef.current.requestRematch();
             } else {
@@ -336,15 +404,20 @@ export default function MiniGolfGame({
     if (selectedMode !== "online" || !online.gameState) return;
 
     const gs = online.gameState;
+    const activeRoleState = gs.holeState[gs.currentPlayer];
+    const turnSignature = `${gs.currentHoleIndex}:${gs.currentPlayer}:${activeRoleState.strokes}:${gs.status}`;
+
+    sceneRef.current?.setLocalPlayerRole(online.myPlayerColor);
     sceneRef.current?.syncAuthoritativeState(
       gs.currentHoleIndex,
       gs.currentPlayer,
       gs.holeState.orange.ballPosition,
       gs.holeState.blue.ballPosition,
       gs.holeState.orange.finished,
-      gs.holeState.blue.finished
+      gs.holeState.blue.finished,
+      turnSignature
     );
-  }, [selectedMode, online.gameState]);
+  }, [selectedMode, online.gameState, online.myPlayerColor]);
 
   // Handle online game over events and sounds
   useEffect(() => {
@@ -389,6 +462,14 @@ export default function MiniGolfGame({
   }, [selectedMode, online.gameState, online.myPlayerColor]);
 
   const handleModeSelect = (modeId: string, configValue?: string) => {
+    setIsShotInProgress(false);
+    setSubmittedOnlineShot(null);
+    setIsPaused(false);
+    aimStepRef.current = "aiming";
+    powerRatioRef.current = DEFAULT_POWER_RATIO;
+    setAimStep("aiming");
+    setPowerRatio(DEFAULT_POWER_RATIO);
+
     if (modeId === "1v1") {
       setSelectedMode("1v1");
       setInModeSelection(false);
@@ -405,6 +486,14 @@ export default function MiniGolfGame({
   const handleRematch = () => {
     setIsPopupDismissed(false);
     setLocalGameOverResult(null);
+    setIsShotInProgress(false);
+    setSubmittedOnlineShot(null);
+    setIsPaused(false);
+    aimStepRef.current = "aiming";
+    powerRatioRef.current = DEFAULT_POWER_RATIO;
+    setAimStep("aiming");
+    setPowerRatio(DEFAULT_POWER_RATIO);
+
     if (selectedMode === "online") {
       online.requestRematch();
     } else {
@@ -413,7 +502,79 @@ export default function MiniGolfGame({
     }
   };
 
+  const updateAimAngleState = useCallback((nextAngle: number) => {
+    aimAngleRef.current = nextAngle;
+    sceneRef.current?.setAimAngle(nextAngle);
+  }, []);
+
+  const nudgeCurrentAngle = useCallback(
+    (deltaDeg: number) => {
+      const nextAngle = nudgeAngle(aimAngleRef.current, deltaDeg);
+      updateAimAngleState(nextAngle);
+    },
+    [updateAimAngleState]
+  );
+
+  const lockCurrentAim = useCallback(() => {
+    aimStepRef.current = "power";
+    setAimStep("power");
+    sceneRef.current?.setAimStep("power");
+  }, []);
+
+  const unlockCurrentAim = useCallback(() => {
+    aimStepRef.current = "aiming";
+    setAimStep("aiming");
+    sceneRef.current?.setAimStep("aiming");
+  }, []);
+
+  const updatePowerState = useCallback((nextRatio: number) => {
+    const clamped = clampPowerRatio(nextRatio);
+    powerRatioRef.current = clamped;
+    setPowerRatio(clamped);
+    sceneRef.current?.setPowerRatio(clamped);
+  }, []);
+
+  const stepCurrentPower = useCallback(
+    (delta: number) => {
+      const prevThreshold = getPowerThresholdIndex(powerRatioRef.current);
+      const nextRatio = clampPowerRatio(powerRatioRef.current + delta);
+      const nextThreshold = getPowerThresholdIndex(nextRatio);
+      if (nextThreshold !== prevThreshold) {
+        haptics.tap();
+      }
+      updatePowerState(nextRatio);
+    },
+    [updatePowerState]
+  );
+
+  const fireCurrentShot = useCallback(() => {
+    const fired = sceneRef.current?.fireCurrentShot(
+      aimAngleRef.current,
+      powerRatioRef.current
+    );
+    const gs = onlineRef.current.gameState;
+    if (fired && selectedMode === "online" && gs) {
+      const activeRoleState = gs.holeState[gs.currentPlayer];
+      setSubmittedOnlineShot({
+        turnKey: `${gs.currentHoleIndex}:${gs.currentPlayer}:${activeRoleState.strokes}:${gs.status}`,
+        errorBaseline: onlineRef.current.errorMessage ?? null,
+      });
+    }
+  }, [selectedMode]);
+
   const isOnlineActive = selectedMode === "online" && Boolean(online.gameState);
+
+  const currentOnlineTurnKey = isOnlineActive
+    ? `${online.gameState!.currentHoleIndex}:${online.gameState!.currentPlayer}:${online.gameState!.holeState[online.gameState!.currentPlayer].strokes}:${online.gameState!.status}`
+    : null;
+
+  const isSubmittingOnlineShot = Boolean(
+    selectedMode === "online" &&
+      submittedOnlineShot &&
+      submittedOnlineShot.turnKey === currentOnlineTurnKey &&
+      (online.errorMessage ?? null) === submittedOnlineShot.errorBaseline &&
+      !isShotInProgress
+  );
 
   const currentHole = isOnlineActive
     ? online.gameState!.currentHoleIndex
@@ -445,6 +606,117 @@ export default function MiniGolfGame({
         }
       : localGameOverResult;
 
+  const effectiveTurnAccent =
+    inModeSelection ||
+    gameOverResult !== null ||
+    (selectedMode === "online" && online.connectionState !== "in_game")
+      ? null
+      : currentTurn === "orange"
+      ? "X"
+      : currentTurn === "blue"
+      ? "O"
+      : null;
+
+  useEffect(() => {
+    callbacksRef.current.onTurnChange?.(effectiveTurnAccent);
+  }, [effectiveTurnAccent]);
+
+  useEffect(() => {
+    return () => {
+      callbacksRef.current.onTurnChange?.(null);
+    };
+  }, []);
+
+  const canLocalPlayerControl = Boolean(
+    !inModeSelection &&
+      !isPaused &&
+      gameOverResult === null &&
+      !isShotInProgress &&
+      !isSubmittingOnlineShot &&
+      currentTurn !== null &&
+      (selectedMode === "1v1" ||
+        (selectedMode === "vs-bot" && currentTurn === "orange") ||
+        (selectedMode === "online" &&
+          online.connectionState === "in_game" &&
+          !online.isMatchPaused &&
+          online.isMyTurn))
+  );
+
+  const dockStatusText = isPaused
+    ? "Game paused"
+    : isShotInProgress || isSubmittingOnlineShot
+    ? "Ball rolling..."
+    : selectedMode === "vs-bot" && currentTurn === "blue"
+    ? "Bot is aiming..."
+    : selectedMode === "online" && !online.isMyTurn
+    ? "Waiting for opponent..."
+    : "Ready...";
+
+  // Desktop keyboard support for aiming (A/D or Arrows, Shift precision) & power bar
+  useEffect(() => {
+    if (!canLocalPlayerControl) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (aimStepRef.current === "aiming") {
+        if (event.key === "ArrowLeft" || event.key === "a" || event.key === "A") {
+          event.preventDefault();
+          nudgeCurrentAngle(event.shiftKey ? -0.5 : -2);
+        } else if (event.key === "ArrowRight" || event.key === "d" || event.key === "D") {
+          event.preventDefault();
+          nudgeCurrentAngle(event.shiftKey ? 0.5 : 2);
+        } else if (event.key === "Enter" || event.key === " ") {
+          if (event.repeat || target instanceof HTMLButtonElement) return;
+          event.preventDefault();
+          soundManager.play("buttonClick");
+          haptics.tap();
+          lockCurrentAim();
+        }
+      } else {
+        if (event.key === "ArrowLeft" || event.key === "a" || event.key === "A") {
+          event.preventDefault();
+          stepCurrentPower(event.shiftKey ? -0.01 : -0.05);
+        } else if (event.key === "ArrowRight" || event.key === "d" || event.key === "D") {
+          event.preventDefault();
+          stepCurrentPower(event.shiftKey ? 0.01 : 0.05);
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          soundManager.play("buttonClick");
+          haptics.tap();
+          unlockCurrentAim();
+        } else if (event.key === "Enter" || event.key === " ") {
+          if (event.repeat || target instanceof HTMLButtonElement) return;
+          event.preventDefault();
+          if (powerRatioRef.current >= 0.85) {
+            haptics.impact();
+          } else {
+            haptics.place();
+          }
+          fireCurrentShot();
+        }
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    canLocalPlayerControl,
+    fireCurrentShot,
+    lockCurrentAim,
+    nudgeCurrentAngle,
+    stepCurrentPower,
+    unlockCurrentAim,
+  ]);
+
   const currentCourse = COURSES[currentHole] || COURSES[0];
   const orangeTotalStrokes = scores.orange.reduce((a, b) => a + b, 0);
   const blueTotalStrokes = scores.blue.reduce((a, b) => a + b, 0);
@@ -463,7 +735,7 @@ export default function MiniGolfGame({
   };
 
   return (
-    <div className="relative flex flex-col items-center justify-between w-full h-full min-h-0 overflow-hidden bg-[#18181b] select-none p-2 sm:p-4">
+    <div className="relative flex flex-col items-center justify-between w-full h-full min-h-0 overflow-hidden bg-transparent select-none p-2 sm:p-4">
       {/* 1. Mode Selection Overlay */}
       {inModeSelection && (
         <div className="absolute inset-0 z-50 flex items-center justify-center p-4 bg-[#f7f6f2]">
@@ -507,51 +779,76 @@ export default function MiniGolfGame({
 
       {/* 3. Live Active Game Stage */}
       {!inModeSelection && (
-        <div className="relative flex flex-col items-center justify-between w-full h-full max-w-[420px] mx-auto min-h-0 gap-2">
+        <div className="relative flex flex-col items-center justify-between w-full h-full max-w-[420px] mx-auto min-h-0 gap-1.5 sm:gap-2">
           {/* Top Tournament Header HUD */}
-          <div className="w-full flex items-center justify-between px-3 py-2 bg-[#27272a] border border-[#3f3f46] rounded-xl shadow-lg text-xs text-stone-200">
+          <div className="w-full shrink-0 flex items-center justify-between px-3 py-1.5 sm:py-2 bg-[#27272a]/95 border border-[#3f3f46] rounded-xl shadow-lg text-xs text-stone-200 backdrop-blur-xs">
             {/* Course Name & Par Info */}
-            <div className="flex flex-col">
-              <span className="font-bold text-white text-sm tracking-tight flex items-center gap-1.5">
+            <div className="flex flex-col min-w-0">
+              <span className="font-bold text-white text-sm tracking-tight flex items-center gap-1.5 truncate">
                 <span className="text-emerald-400">⛳ Hole {currentHole + 1}/{TOTAL_HOLES}</span>
                 <span className="text-stone-400 font-normal">&bull;</span>
-                <span>{currentCourse.name}</span>
+                <span className="truncate">{currentCourse.name}</span>
               </span>
               <span className="text-[11px] text-stone-400 mt-0.5">
                 Par {currentCourse.par} &bull; Stroke Cap: {MAX_STROKES_PER_HOLE}
               </span>
             </div>
 
-            {/* Turn Status Badge */}
-            <div className="flex items-center gap-2">
+            {/* Turn Status Badge & Quick Mode Switcher */}
+            <div className="flex items-center gap-1.5 shrink-0">
               {currentTurn && (
                 <div
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold tracking-wide shadow-sm transition-all ${
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold tracking-wide shadow-sm transition-all ${
                     currentTurn === "orange"
                       ? "bg-[#e0530a]/25 border border-[#e0530a] text-[#ff8c42]"
                       : "bg-[#2563eb]/25 border border-[#2563eb] text-[#93c5fd]"
                   }`}
                 >
                   <span
-                    className={`w-2.5 h-2.5 rounded-full animate-pulse shadow-sm ${
+                    className={`w-2 h-2 rounded-full animate-pulse shadow-sm ${
                       currentTurn === "orange" ? "bg-[#e0530a]" : "bg-[#2563eb]"
                     }`}
                   />
                   {selectedMode === "online"
                     ? currentTurn === online.myPlayerColor
                       ? "Your Putt"
-                      : "Opponent Putting"
+                      : "Opponent"
                     : selectedMode === "vs-bot" && currentTurn === "blue"
-                    ? "Bot Aiming..."
-                    : `${currentTurn === "orange" ? "Orange" : "Blue"} to Putt`}
+                    ? "Bot..."
+                    : `${currentTurn === "orange" ? "Orange" : "Blue"} Putt`}
                 </div>
               )}
+
+              <TactileSurface
+                as="button"
+                type="button"
+                onClick={() => {
+                  haptics.tap();
+                  if (selectedMode === "online") {
+                    online.leaveRoom();
+                  }
+                  setIsShotInProgress(false);
+                  setSubmittedOnlineShot(null);
+                  setIsPaused(false);
+                  aimStepRef.current = "aiming";
+                  powerRatioRef.current = DEFAULT_POWER_RATIO;
+                  setAimStep("aiming");
+                  setPowerRatio(DEFAULT_POWER_RATIO);
+                  setInModeSelection(true);
+                  setLocalGameOverResult(null);
+                  setIsPopupDismissed(false);
+                }}
+                className="px-2 py-1 rounded-lg bg-stone-700/80 hover:bg-stone-600 border border-stone-500/60 text-[10px] font-semibold text-stone-200 cursor-pointer"
+                aria-label="Change Mode"
+              >
+                Modes
+              </TactileSurface>
             </div>
           </div>
 
           {/* Disconnect Grace Timer Banner */}
           {selectedMode === "online" && online.isMatchPaused && (
-            <div className="w-full px-3 py-1.5 bg-rose-500/20 border border-rose-500 rounded-lg text-xs font-semibold text-rose-300 flex items-center justify-between animate-pulse">
+            <div className="w-full shrink-0 px-3 py-1.5 bg-rose-500/20 border border-rose-500 rounded-lg text-xs font-semibold text-rose-300 flex items-center justify-between animate-pulse">
               <span>Opponent reconnecting...</span>
               <span>Forfeit in {online.remainingGraceSeconds}s</span>
             </div>
@@ -564,8 +861,23 @@ export default function MiniGolfGame({
             style={{ touchAction: "none" }}
           />
 
-          {/* Elegant Tournament Scorecard Panel */}
-          <div className="w-full px-3 py-2 bg-[#27272a] border border-[#3f3f46] rounded-xl shadow-lg text-xs">
+          {/* Two-Step Control Dock (Fixed height -> zero canvas resize jitter) */}
+          <MiniGolfControlDock
+            canControl={canLocalPlayerControl}
+            aimStep={aimStep}
+            powerRatio={powerRatio}
+            activeTurn={currentTurn}
+            statusText={dockStatusText}
+            disabled={isPaused}
+            onNudgeAngle={nudgeCurrentAngle}
+            onLockAim={lockCurrentAim}
+            onUnlockAim={unlockCurrentAim}
+            onPowerChange={updatePowerState}
+            onShoot={fireCurrentShot}
+          />
+
+          {/* Compact Tournament Scorecard Panel */}
+          <div className="w-full shrink-0 px-3 py-1.5 bg-[#27272a] border border-[#3f3f46] rounded-xl shadow-lg text-[11px]">
             <div className="grid grid-cols-6 text-center text-[11px] font-semibold text-stone-400 pb-1.5 border-b border-[#3f3f46]">
               <span className="text-left pl-1">Player</span>
               <span>H1 (P{COURSES[0].par})</span>

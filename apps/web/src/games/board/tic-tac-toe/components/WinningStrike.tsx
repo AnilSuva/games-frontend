@@ -47,21 +47,47 @@ export function WinningStrike({ winningLine, winner }: WinningStrikeProps) {
   }
 
   const strokeColor = winner === "X" ? "#e0530a" : "#2563eb";
+  const filamentColor = winner === "X" ? "#fff7ed" : "#eff6ff";
 
   return (
     <svg
-      className="absolute inset-0 w-full h-full pointer-events-none z-10 p-2.5 sm:p-3"
+      className="absolute inset-0 w-full h-full pointer-events-none z-20 p-2.5 sm:p-3"
       viewBox="0 0 100 100"
       preserveAspectRatio="none"
       aria-hidden="true"
     >
+      {/* Outer luminous laser halo */}
       <line
         x1={x1}
         y1={y1}
         x2={x2}
         y2={y2}
         stroke={strokeColor}
-        strokeWidth="3.5"
+        strokeOpacity="0.28"
+        strokeWidth="7.2"
+        strokeLinecap="round"
+        className="winning-line-anim"
+      />
+      {/* Primary laser beam */}
+      <line
+        x1={x1}
+        y1={y1}
+        x2={x2}
+        y2={y2}
+        stroke={strokeColor}
+        strokeWidth="3.6"
+        strokeLinecap="round"
+        className="winning-line-anim"
+      />
+      {/* Inner hot filament core */}
+      <line
+        x1={x1}
+        y1={y1}
+        x2={x2}
+        y2={y2}
+        stroke={filamentColor}
+        strokeOpacity="0.92"
+        strokeWidth="1.25"
         strokeLinecap="round"
         className="winning-line-anim"
       />

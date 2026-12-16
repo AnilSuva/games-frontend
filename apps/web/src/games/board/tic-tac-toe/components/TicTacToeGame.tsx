@@ -7,12 +7,12 @@ import { GameResultPopup } from "@/components/game-ui/GameResultPopup";
 import { createInitialState, ticTacToeReducer } from "../logic/reducer";
 import { requestBotMove, type BotDifficulty } from "../bot/botService";
 import { consumeStartingPlayer } from "@/games/common/startingPlayer";
-import { TicTacToeCell } from "./TicTacToeCell";
-import { WinningStrike } from "./WinningStrike";
+import { TicTacToeBoard } from "./TicTacToeBoard";
 import { soundManager } from "@/platform/audio";
 import { createResultSoundGuard, getResultSound } from "@/games/common/resultSound";
 import { useOnlineTicTacToe } from "@/platform/multiplayer/useOnlineTicTacToe";
 import { OnlineLobby } from "./OnlineLobby";
+import { haptics } from "@/platform/haptics/haptics";
 
 interface SessionConfig {
   mode: "1v1" | "vs-bot" | "online";
@@ -416,10 +416,6 @@ export default function TicTacToeGame({
       );
     }
 
-    const onlineWinningIndices = online.gameState?.winningLine
-      ? new Set(online.gameState.winningLine.line)
-      : null;
-
     const isDisconnectForfeit = online.resultReason === "disconnect_forfeit";
 
     const onlineResultMessage =
@@ -440,108 +436,104 @@ export default function TicTacToeGame({
         ? "#e0530a"
         : "#2563eb";
 
-    return (
-      <div className="flex flex-col items-center w-full gap-3 p-2 select-none">
-        {/* Screen Reader Live Region */}
-        <div className="sr-only" role="status" aria-live="polite">
-          {isOnlineGameOver
-            ? onlineResultMessage
-            : `${online.isMyTurn ? "Your" : "Opponent's"} turn`}
-        </div>
+    const rematchLabel = online.hasRequestedRematch
+      ? "Waiting for opponent..."
+      : online.opponentRequestedRematch
+      ? "Accept Rematch"
+      : "Play Again";
 
-        {/* Online Header: Player identity, turn indicator, opponent status */}
-        <div className="flex items-center justify-between w-full max-w-[340px] sm:max-w-[380px] px-1 text-xs">
-          <div className="flex items-center gap-1.5 font-medium">
-            <span
-              className="w-2.5 h-2.5 rounded-full shrink-0"
-              style={{
-                backgroundColor: online.myMark === "X" ? "#e0530a" : "#2563eb",
-              }}
-            />
-            <span className="text-[#1c1917] font-semibold">
-              You: {online.myMark === "X" ? "Orange (X)" : "Blue (O)"}
-            </span>
-          </div>
+    const onlineBoard = online.gameState?.board ?? state.board;
+    const onlineCurrentPlayer = online.gameState?.currentPlayer ?? "X";
+    const rawOnlineStatus = online.gameState?.status;
+    const onlineStatus =
+      rawOnlineStatus === "won" || rawOnlineStatus === "draw"
+        ? rawOnlineStatus
+        : "in_progress";
+    const onlineCanAct =
+      rawOnlineStatus === "in_progress" &&
+      online.isMyTurn &&
+      online.isOpponentConnected &&
+      !online.isMatchPaused;
 
+    const onlineBanner =
+      !online.isOpponentConnected && online.disconnectGraceSecondsRemaining !== null && !isOnlineGameOver ? (
+        <div className="w-full max-w-[340px] sm:max-w-[380px] px-3 py-2 bg-[#fff7ed] border border-[#fed7aa] rounded-xl flex items-center justify-between text-xs text-[#c2410c] shadow-xs">
           <div className="flex items-center gap-2">
-            {!online.isOpponentConnected ? (
-              <span className="text-[11px] text-[#e0530a] font-medium animate-pulse">
-                Opponent disconnected
-              </span>
-            ) : online.gameState?.status === "in_progress" ? (
-              <span
-                className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${
-                  online.isMyTurn
-                    ? "bg-[#fef3c7] text-[#92400e]"
-                    : "bg-[#f3f4f6] text-[#6b7280]"
-                }`}
-              >
-                {online.isMyTurn ? "Your Turn" : "Opponent's Turn"}
-              </span>
-            ) : null}
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#ea580c] opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-[#ea580c]" />
+            </span>
+            <div className="flex flex-col text-left">
+              <span className="font-semibold text-[#9a3412]">Opponent disconnected</span>
+              <span className="text-[11px] text-[#c2410c]">Waiting for reconnect...</span>
+            </div>
+          </div>
+          <div className="font-mono text-xs font-bold tracking-wider text-[#ea580c] bg-white px-2 py-1 rounded-lg border border-[#fed7aa] shadow-2xs">
+            00:{String(online.disconnectGraceSecondsRemaining).padStart(2, "0")}
           </div>
         </div>
+      ) : !online.isOpponentConnected ? (
+        <span className="text-[11px] text-[#e0530a] font-medium animate-pulse">
+          Opponent disconnected
+        </span>
+      ) : null;
 
-        {/* Opponent Disconnected 30-Second Forfeit Countdown Banner */}
-        {online.disconnectGraceSecondsRemaining !== null && !isOnlineGameOver && (
-          <div className="w-full max-w-[340px] sm:max-w-[380px] px-3 py-2 bg-[#fff7ed] border border-[#fed7aa] rounded-xl flex items-center justify-between text-xs text-[#c2410c] shadow-xs">
-            <div className="flex items-center gap-2">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#ea580c] opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#ea580c]" />
-              </span>
-              <div className="flex flex-col text-left">
-                <span className="font-semibold text-[#9a3412]">Opponent disconnected</span>
-                <span className="text-[11px] text-[#c2410c]">Waiting for reconnect...</span>
-              </div>
-            </div>
-            <div className="font-mono text-xs font-bold tracking-wider text-[#ea580c] bg-white px-2 py-1 rounded-lg border border-[#fed7aa] shadow-2xs">
-              00:{String(online.disconnectGraceSecondsRemaining).padStart(2, "0")}
-            </div>
-          </div>
-        )}
-
-        {/* 3x3 Board with SVG Winning Line Strike-Through */}
-        <div className="active-board-square relative aspect-square">
-          <div
-            className="w-full h-full p-2.5 sm:p-3 bg-[#faf9f6] rounded-2xl border border-[#e6e3dc] shadow-sm grid grid-cols-3 gap-2.5 sm:gap-3"
-            role="grid"
-            aria-label="Tic-Tac-Toe Board"
+    return (
+      <TicTacToeBoard
+        board={onlineBoard}
+        currentPlayer={onlineCurrentPlayer}
+        previewPlayer={onlineCanAct ? online.myMark : null}
+        status={onlineStatus}
+        winner={online.winnerMark}
+        winningLine={online.gameState?.winningLine ?? null}
+        player1Label={online.myMark === "X" ? "You" : "Opponent"}
+        player2Label={online.myMark === "O" ? "You" : "Opponent"}
+        isBoardDisabled={!onlineCanAct}
+        liveAnnouncement={
+          isOnlineGameOver
+            ? onlineResultMessage
+            : `${online.isMyTurn ? "Your" : "Opponent's"} turn`
+        }
+        statusBanner={onlineBanner}
+        onCellClick={(i) => {
+          if (onlineCanAct && onlineBoard[i] === null) {
+            online.sendMove(i);
+          }
+        }}
+        footerLeft={
+          <button
+            type="button"
+            onClick={() => {
+              haptics.tap();
+              soundManager.play("buttonClick");
+              handleReturnToModes();
+            }}
+            className="text-[11px] text-[#6b665f] sm:hover:text-[#1c1917] active:text-[#1c1917] transition-colors cursor-pointer p-1"
           >
-            {online.gameState?.board.map((cellValue, idx) => (
-              <TicTacToeCell
-                key={idx}
-                index={idx}
-                value={cellValue}
-                isWinningCell={onlineWinningIndices?.has(idx) ?? false}
-                winner={online.winnerMark}
-                isDisabled={
-                  online.gameState?.status !== "in_progress" ||
-                  !online.isMyTurn ||
-                  !online.isOpponentConnected ||
-                  online.isMatchPaused ||
-                  cellValue !== null
-                }
-                onClick={(i) => {
-                  if (online.isMyTurn && !online.isMatchPaused && online.gameState?.board[i] === null) {
-                    soundManager.play("buttonClick");
-                    online.sendMove(i);
-                  }
-                }}
-              />
-            ))}
-          </div>
-
-          {/* Animated Winning Strike-Through Line */}
-          {online.gameState?.winningLine && (
-            <WinningStrike
-              winningLine={online.gameState.winningLine}
-              winner={online.winnerMark}
-            />
-          )}
-
-          {/* Result Popup - Appears after delay */}
-          {isOnlineGameOver && showResultPopup && !isPopupDismissed && (
+            ← Leave Room
+          </button>
+        }
+        footerRight={
+          !isOnlineGameOver ? (
+            <span className="text-[11px] font-mono text-[#9c978e]">
+              Room: {online.room?.roomCode}
+            </span>
+          ) : isPopupDismissed ? (
+            <button
+              type="button"
+              onClick={() => {
+                haptics.tap();
+                soundManager.play("buttonClick");
+                online.requestRematch();
+              }}
+              className="text-[11px] font-medium text-[#6b665f] sm:hover:text-[#1c1917] active:text-[#1c1917] transition-colors cursor-pointer p-1"
+            >
+              {rematchLabel}
+            </button>
+          ) : null
+        }
+        popupSlot={
+          isOnlineGameOver && showResultPopup && !isPopupDismissed ? (
             <GameResultPopup
               resultText={onlineResultMessage}
               accentColor={onlineResultAccent}
@@ -551,74 +543,20 @@ export default function TicTacToeGame({
                 online.requestRematch();
               }}
               onHome={handleHomeExit}
-              playAgainText={
-                online.hasRequestedRematch
-                  ? "Waiting for opponent..."
-                  : online.opponentRequestedRematch
-                  ? "Accept Rematch"
-                  : "Play Again"
-              }
+              playAgainText={rematchLabel}
             />
-          )}
-        </div>
-
-        {/* Bottom Actions Area */}
-        <div className="w-full max-w-[340px] sm:max-w-[380px] flex items-center justify-between px-1 min-h-[32px]">
-          {!isOnlineGameOver ? (
-            <div className="w-full flex items-center justify-between text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  soundManager.play("buttonClick");
-                  handleReturnToModes();
-                }}
-                className="text-[11px] text-[#6b665f] sm:hover:text-[#1c1917] active:text-[#1c1917] transition-colors cursor-pointer p-1"
-              >
-                ← Leave Room
-              </button>
-
-              <span className="text-[11px] font-mono text-[#9c978e]">
-                Room: {online.room?.roomCode}
-              </span>
-            </div>
-          ) : isPopupDismissed ? (
-            <div className="w-full flex items-center justify-between text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  soundManager.play("buttonClick");
-                  handleReturnToModes();
-                }}
-                className="text-[11px] text-[#6b665f] sm:hover:text-[#1c1917] active:text-[#1c1917] transition-colors cursor-pointer p-1"
-              >
-                ← Leave Room
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  soundManager.play("buttonClick");
-                  online.requestRematch();
-                }}
-                className="text-[11px] text-[#6b665f] sm:hover:text-[#1c1917] active:text-[#1c1917] transition-colors cursor-pointer p-1"
-              >
-                {online.hasRequestedRematch
-                  ? "Waiting for opponent..."
-                  : online.opponentRequestedRematch
-                  ? "Accept Rematch"
-                  : "Play Again"}
-              </button>
-            </div>
-          ) : null}
-        </div>
-      </div>
+          ) : null
+        }
+      />
     );
   }
 
   // ─── LOCAL 1v1 & BOT MODE BOARD RENDERING ──────────────────────────────────
 
   const isPlayer1Turn = state.currentPlayer === "X";
-  const winningIndices = state.winningLine ? new Set(state.winningLine.line) : null;
+  const isHumanTurn =
+    state.status === "in_progress" &&
+    !(sessionConfig.mode === "vs-bot" && state.currentPlayer === "O");
 
   // Concise result text for non-modal game over
   const resultMessage =
@@ -636,109 +574,73 @@ export default function TicTacToeGame({
         : "#2563eb";
 
   return (
-    <div className="flex flex-col items-center w-full gap-4 p-2 select-none">
-      {/* Screen Reader Live Region */}
-      <div className="sr-only" role="status" aria-live="polite">
-        {isGameOver
+    <TicTacToeBoard
+      board={state.board}
+      currentPlayer={state.currentPlayer}
+      previewPlayer={isHumanTurn ? state.currentPlayer : null}
+      status={state.status}
+      winner={state.winner}
+      winningLine={state.winningLine}
+      player1Label="Player 1"
+      player2Label={sessionConfig.mode === "vs-bot" ? "Bot" : "Player 2"}
+      isBoardDisabled={!isHumanTurn}
+      liveAnnouncement={
+        isGameOver
           ? resultMessage
-          : `${isPlayer1Turn ? "Player 1 (Orange)" : "Player 2 (Blue)"}'s turn`}
-      </div>
-
-      {/* 3x3 Board with SVG Winning Line Strike-Through */}
-      <div className="active-board-square relative aspect-square">
-        <div
-          className="w-full h-full p-2.5 sm:p-3 bg-[#faf9f6] rounded-2xl border border-[#e6e3dc] shadow-sm grid grid-cols-3 gap-2.5 sm:gap-3"
-          role="grid"
-          aria-label="Tic-Tac-Toe Board"
+          : `${isPlayer1Turn ? "Player 1 (Orange)" : "Player 2 (Blue)"}'s turn`
+      }
+      onCellClick={handleCellClick}
+      footerLeft={
+        <button
+          type="button"
+          onClick={() => {
+            haptics.tap();
+            soundManager.play("buttonClick");
+            handleReturnToModes();
+          }}
+          className="text-[11px] text-[#6b665f] sm:hover:text-[#1c1917] active:text-[#1c1917] transition-colors cursor-pointer p-1"
         >
-          {state.board.map((cellValue, idx) => (
-            <TicTacToeCell
-              key={idx}
-              index={idx}
-              value={cellValue}
-              isWinningCell={winningIndices?.has(idx) ?? false}
-              winner={state.winner}
-              isDisabled={
-                state.status !== "in_progress" ||
-                (sessionConfig.mode === "vs-bot" && state.currentPlayer === "O")
-              }
-              onClick={handleCellClick}
-            />
-          ))}
-        </div>
-
-        {/* Animated Winning Strike-Through Line (drawn across winning 3 cells) */}
-        {state.winningLine && (
-          <WinningStrike
-            winningLine={state.winningLine}
-            winner={state.winner}
-          />
-        )}
-
-        {/* Small Result Popup - Appears after ~1.2s delay, dismissible for position analysis */}
-        {isGameOver && showResultPopup && !isPopupDismissed && (
+          ← Modes
+        </button>
+      }
+      footerRight={
+        !isGameOver ? (
+          <button
+            type="button"
+            onClick={() => {
+              haptics.tap();
+              soundManager.play("buttonClick");
+              startFreshMatch();
+            }}
+            className="tactile-btn px-3.5 py-1 text-xs font-medium text-[#6b665f] sm:hover:text-[#1c1917] bg-white sm:hover:bg-[#faf9f6] active:bg-[#f0eee9] border border-[#e6e3dc] rounded-lg cursor-pointer"
+          >
+            Reset
+          </button>
+        ) : isPopupDismissed ? (
+          <button
+            type="button"
+            onClick={() => {
+              haptics.tap();
+              soundManager.play("buttonClick");
+              startFreshMatch();
+            }}
+            className="text-[11px] font-medium text-[#6b665f] sm:hover:text-[#1c1917] active:text-[#1c1917] transition-colors cursor-pointer p-1"
+          >
+            Play Again
+          </button>
+        ) : null
+      }
+      popupSlot={
+        isGameOver && showResultPopup && !isPopupDismissed ? (
           <GameResultPopup
             resultText={resultMessage}
             accentColor={resultAccent}
             onClose={() => setIsPopupDismissed(true)}
             onPlayAgain={startFreshMatch}
           />
-        )}
-      </div>
-
-      {/* Bottom Actions Area */}
-      <div className="w-full max-w-[340px] sm:max-w-[380px] flex items-center justify-between px-1 min-h-[32px]">
-        {!isGameOver ? (
-          <div className="w-full flex items-center justify-between text-xs">
-            <button
-              type="button"
-              onClick={() => {
-                soundManager.play("buttonClick");
-                handleReturnToModes();
-              }}
-              className="text-[11px] text-[#6b665f] sm:hover:text-[#1c1917] active:text-[#1c1917] transition-colors cursor-pointer p-1"
-            >
-              ← Modes
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                soundManager.play("buttonClick");
-                startFreshMatch();
-              }}
-              className="px-3.5 py-1 text-xs font-medium text-[#6b665f] sm:hover:text-[#1c1917] bg-white sm:hover:bg-[#faf9f6] active:bg-[#f0eee9] border border-[#e6e3dc] rounded-lg transition shadow-xs cursor-pointer"
-            >
-              Reset
-            </button>
-          </div>
-        ) : isPopupDismissed ? (
-          <div className="w-full flex items-center justify-between text-xs">
-            <button
-              type="button"
-              onClick={() => {
-                soundManager.play("buttonClick");
-                handleReturnToModes();
-              }}
-              className="text-[11px] text-[#6b665f] sm:hover:text-[#1c1917] active:text-[#1c1917] transition-colors cursor-pointer p-1"
-            >
-              ← Modes
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                soundManager.play("buttonClick");
-                startFreshMatch();
-              }}
-              className="text-[11px] text-[#6b665f] sm:hover:text-[#1c1917] active:text-[#1c1917] transition-colors cursor-pointer p-1"
-            >
-              Play Again
-            </button>
-          </div>
-        ) : null}
-      </div>
-    </div>
+        ) : null
+      }
+    />
   );
 }
 

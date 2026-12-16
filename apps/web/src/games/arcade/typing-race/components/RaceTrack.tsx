@@ -15,14 +15,17 @@ function RaceCarSvg({
   color,
   isMoving,
   isFinished,
+  wpm = 0,
 }: {
   color: "orange" | "blue";
   isMoving: boolean;
   isFinished: boolean;
+  wpm?: number;
 }) {
   const isOrange = color === "orange";
   const primaryColor = isOrange ? "#f97316" : "#3b82f6";
   const accentColor = isOrange ? "#fbbf24" : "#60a5fa";
+  const isHighSpeed = isMoving && !isFinished && wpm >= 45;
   const glowFilter = isOrange
     ? "drop-shadow(0 0 8px rgba(249,115,22,0.75))"
     : "drop-shadow(0 0 8px rgba(59,130,246,0.75))";
@@ -32,6 +35,37 @@ function RaceCarSvg({
       className="relative flex items-center select-none"
       style={{ filter: glowFilter }}
     >
+      {/* Dynamic Speed-Streak Dashes when typing at pace */}
+      {isMoving && !isFinished && (
+        <div
+          className={`pointer-events-none absolute -left-8 top-1/2 -translate-y-1/2 flex flex-col gap-1 transition-opacity duration-200 ${
+            isHighSpeed ? "opacity-90" : "opacity-45"
+          }`}
+        >
+          <span
+            className="block h-0.5 rounded-full"
+            style={{
+              width: isHighSpeed ? "22px" : "12px",
+              background: `linear-gradient(to left, ${accentColor}, transparent)`,
+            }}
+          />
+          <span
+            className="block h-0.5 rounded-full -ml-1.5"
+            style={{
+              width: isHighSpeed ? "28px" : "16px",
+              background: `linear-gradient(to left, ${primaryColor}, transparent)`,
+            }}
+          />
+          <span
+            className="block h-0.5 rounded-full"
+            style={{
+              width: isHighSpeed ? "18px" : "10px",
+              background: `linear-gradient(to left, ${accentColor}, transparent)`,
+            }}
+          />
+        </div>
+      )}
+
       {/* Exhaust Thruster Flame when typing / moving */}
       {isMoving && !isFinished && (
         <div className="absolute -left-3 top-1/2 -translate-y-1/2 flex items-center gap-0.5 animate-pulse">
@@ -173,7 +207,13 @@ export function RaceTrack({
         </div>
 
         {/* Checkered Finish Line Banner at right edge */}
-        <div className="absolute top-0 bottom-0 right-6 sm:right-8 w-4 flex flex-col z-10 opacity-90 pointer-events-none border-x border-white/20 shadow-md">
+        <div
+          className={`absolute top-0 bottom-0 right-6 sm:right-8 w-4 flex flex-col z-10 pointer-events-none border-x transition-all duration-300 ${
+            winner
+              ? "opacity-100 border-amber-400 shadow-[0_0_18px_rgba(251,191,36,0.75)]"
+              : "opacity-90 border-white/20 shadow-md"
+          }`}
+        >
           {Array.from({ length: 12 }).map((_, i) => (
             <div key={i} className="flex-1 flex">
               <div className={`w-1/2 h-full ${i % 2 === 0 ? "bg-white" : "bg-black"}`} />
@@ -183,13 +223,17 @@ export function RaceTrack({
         </div>
 
         {/* ─── LANE 1: ORANGE (P1 / Host) ──────────────────────────────── */}
-        <div className="relative w-full h-14 sm:h-16 flex items-center px-2 border-b border-dashed border-slate-700/50">
+        <div
+          className={`relative w-full h-14 sm:h-16 flex items-center px-2 border-b border-dashed border-slate-700/50 transition-colors duration-300 ${
+            winner === "orange" ? "bg-gradient-to-r from-transparent via-amber-500/10 to-amber-500/20" : ""
+          }`}
+        >
           {/* Lane Side Badge */}
           <div className="absolute left-2 top-1/2 -translate-y-1/2 z-10 flex items-center gap-2 pointer-events-none">
             <span className="px-2 py-0.5 rounded-md bg-orange-500/20 border border-orange-500/50 text-[10px] sm:text-[11px] font-bold text-orange-400 font-mono uppercase tracking-tight">
               {isMeOrange ? "You (Orange)" : "Rival (Orange)"}
             </span>
-            <span className="text-[10px] text-slate-400 font-mono hidden xs:inline">
+            <span className="text-[10px] text-slate-400 font-mono hidden xs:inline tabular-nums">
               {orangeStats.wpm} WPM • {Math.round(orangeProgress * 100)}%
             </span>
           </div>
@@ -200,13 +244,14 @@ export function RaceTrack({
               className="absolute top-1/2 transition-[left] duration-150 ease-out z-20"
               style={{
                 left: `${orangeProgress * 100}%`,
-                transform: `translate(-${orangeProgress * 100}%, -50%)`,
+                transform: `translate3d(-${orangeProgress * 100}%, -50%, 0)`,
               }}
             >
               <RaceCarSvg
                 color="orange"
                 isMoving={isRacing && orangeProgress > 0}
                 isFinished={orangeStats.isFinished}
+                wpm={orangeStats.wpm}
               />
               {winner === "orange" && (
                 <div className="absolute -top-4 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 font-black text-[9px] font-mono shadow-md animate-bounce whitespace-nowrap">
@@ -218,13 +263,17 @@ export function RaceTrack({
         </div>
 
         {/* ─── LANE 2: BLUE (P2 / Guest) ───────────────────────────────── */}
-        <div className="relative w-full h-14 sm:h-16 flex items-center px-2">
+        <div
+          className={`relative w-full h-14 sm:h-16 flex items-center px-2 transition-colors duration-300 ${
+            winner === "blue" ? "bg-gradient-to-r from-transparent via-amber-500/10 to-amber-500/20" : ""
+          }`}
+        >
           {/* Lane Side Badge */}
           <div className="absolute left-2 top-1/2 -translate-y-1/2 z-10 flex items-center gap-2 pointer-events-none">
             <span className="px-2 py-0.5 rounded-md bg-blue-500/20 border border-blue-500/50 text-[10px] sm:text-[11px] font-bold text-blue-400 font-mono uppercase tracking-tight">
               {isMeBlue ? "You (Blue)" : "Rival (Blue)"}
             </span>
-            <span className="text-[10px] text-slate-400 font-mono hidden xs:inline">
+            <span className="text-[10px] text-slate-400 font-mono hidden xs:inline tabular-nums">
               {blueStats.wpm} WPM • {Math.round(blueProgress * 100)}%
             </span>
           </div>
@@ -235,13 +284,14 @@ export function RaceTrack({
               className="absolute top-1/2 transition-[left] duration-150 ease-out z-20"
               style={{
                 left: `${blueProgress * 100}%`,
-                transform: `translate(-${blueProgress * 100}%, -50%)`,
+                transform: `translate3d(-${blueProgress * 100}%, -50%, 0)`,
               }}
             >
               <RaceCarSvg
                 color="blue"
                 isMoving={isRacing && blueProgress > 0}
                 isFinished={blueStats.isFinished}
+                wpm={blueStats.wpm}
               />
               {winner === "blue" && (
                 <div className="absolute -top-4 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 font-black text-[9px] font-mono shadow-md animate-bounce whitespace-nowrap">

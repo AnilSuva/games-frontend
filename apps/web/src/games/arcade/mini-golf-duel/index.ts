@@ -4,3 +4,4 @@ export * from "./game/types";
 export * from "./game/courses";
 export * from "./game/physics";
 export * from "./game/botController";
+export * from "./logic/aimControls";
