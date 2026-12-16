@@ -10,7 +10,8 @@ export class MiniGolfBotController {
   public static calculateShot(
     course: CourseDef,
     ballPos: Vector2,
-    difficulty: BotDifficulty = "medium"
+    difficulty: BotDifficulty = "medium",
+    holeElapsedMs = 0
   ): BotDecision {
     const holePos = course.hole;
     const directAngle = Math.atan2(holePos.y - ballPos.y, holePos.x - ballPos.x);
@@ -97,11 +98,13 @@ export class MiniGolfBotController {
       powerMultipliers = [0.75, 0.9, 1.0, 1.1, 1.25, 1.35];
     }
 
+    const evalElapsedMs = Number.isFinite(holeElapsedMs) ? holeElapsedMs : 0;
+
     for (const ang of angleList) {
       const aimVec: Vector2 = { x: Math.cos(ang), y: Math.sin(ang) };
       for (const pMult of powerMultipliers) {
         const testPower = clamp(estimatedPower * pMult, 0.1, 0.98);
-        const sim = simulateShot(course, ballPos, aimVec, testPower, Date.now());
+        const sim = simulateShot(course, ballPos, aimVec, testPower, evalElapsedMs);
 
         let score = -vecDistance(sim.finalPosition, holePos);
 

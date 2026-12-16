@@ -51,3 +51,7 @@ next-env.d.ts
 # local reference / reverse engineering dumps
 reference/
 
+# local MCP config with API keys
+.agents/mcp_config.json
+
+

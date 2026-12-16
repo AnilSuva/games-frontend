@@ -96,6 +96,7 @@ export function filterComingSoonGames<T extends GameMetadata>(
   return games.filter(
     (game) =>
       game.status === "coming-soon" &&
+      game.isVisible !== false &&
       (activeFilter === "all" || game.category === activeFilter) &&
       matchesSearchQuery(game, searchQuery),
   );

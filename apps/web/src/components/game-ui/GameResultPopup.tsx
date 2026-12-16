@@ -32,6 +32,8 @@ interface GameResultPopupProps {
   myPlayerId?: string;
   /** The opponent player's id (for "Opponent" label in scoreboard) */
   opponentPlayerId?: string;
+  /** Optional compact custom summary content shown above the action buttons */
+  summary?: React.ReactNode;
 }
 
 const CONFETTI_PARTICLES = [
@@ -61,6 +63,7 @@ export function GameResultPopup({
   rematchReadyPlayerIds: propsRematchReady,
   myPlayerId: propsMyPlayerId,
   opponentPlayerId: propsOpponentPlayerId,
+  summary,
 }: GameResultPopupProps) {
   const homeRipple = useTapRipple();
   const isVictoryCelebration =
@@ -201,6 +204,9 @@ export function GameResultPopup({
             )}
           </div>
         )}
+
+        {/* Optional Game-Specific Summary */}
+        {summary && <div className="relative z-10">{summary}</div>}
 
         {/* Action Buttons */}
         <div className="relative z-10 flex flex-col gap-2 pt-0.5">

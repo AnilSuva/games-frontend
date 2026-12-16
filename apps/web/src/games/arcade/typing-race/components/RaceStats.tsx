@@ -7,6 +7,7 @@ export interface RaceStatsProps {
   opponentStats: PlayerRaceStats;
   myRole: TypingRaceOnlinePlayer | null;
   totalWords: number;
+  opponentLabel?: string;
 }
 
 export function RaceStats({
@@ -14,6 +15,7 @@ export function RaceStats({
   opponentStats,
   myRole,
   totalWords,
+  opponentLabel = "Rival",
 }: RaceStatsProps) {
   const isOrange = myRole === "orange";
   const myAccentColor = isOrange ? "text-orange-400" : "text-blue-400";
@@ -116,7 +118,7 @@ export function RaceStats({
       {/* 4. Opponent Progress Pill */}
       <div className="hidden xs:flex flex-col items-end text-right">
         <span className="text-[10px] text-slate-400 uppercase tracking-wider">
-          Rival Speed
+          {opponentLabel} Speed
         </span>
         <span className="text-xs sm:text-sm font-bold text-slate-300 leading-none tabular-nums">
           {opponentStats.wpm} WPM • {Math.round(opponentStats.progress * 100)}%

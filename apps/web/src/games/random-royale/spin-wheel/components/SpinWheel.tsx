@@ -43,6 +43,7 @@ export function SpinWheel() {
     <div ref={pageRef} className="spin-wheel-page active-game-page flex w-full flex-1 flex-col">
       <div className="active-game-shell relative flex w-full flex-1 flex-col bg-[#f7f6f2]">
         <GameHUD
+          gameId="spin-wheel"
           onRestart={handleReset}
           showReset={!isSpinning && (participants.length > 0 || hasSpun || rotation !== 0)}
         />

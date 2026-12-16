@@ -46,6 +46,19 @@ export interface MovingObstacleDef {
   periodMs: number;
 }
 
+export interface MovingObstacleBounds {
+  cx: number;
+  cy: number;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  width: number;
+  height: number;
+  vx: number;
+  vy: number;
+}
+
 export interface CourseDef {
   id: string;
   name: string;

@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import type { GameLifecycle, TurnAuraTheme } from "@/games/common/types";
 import { soundManager } from "@/platform/audio";
 import { exitFullscreen } from "@/platform/fullscreen/fullscreenManager";
@@ -9,8 +11,11 @@ import { haptics } from "@/platform/haptics/haptics";
 import { TactileSurface, TapRippleLayer } from "@/components/game-ui/tactile/TactileSurface";
 import { useTapRipple } from "@/components/game-ui/tactile/useTapRipple";
 import { QuickReactionTrigger } from "@/components/game-ui/QuickReactions";
+import { HowToPlayModal } from "@/components/game-ui/HowToPlayModal";
+import { getGameHowToPlayGuide } from "@/platform/registry/howToPlayData";
 
 interface GameHUDProps {
+  gameId?: string;
   lifecycle?: GameLifecycle;
   onPause?: () => void;
   onRestart?: () => void;
@@ -42,6 +47,7 @@ function getBorderTint(turnTheme: TurnAuraTheme | null | undefined): string {
 }
 
 export function GameHUD({
+  gameId: propsGameId,
   lifecycle = "pre-game",
   onPause,
   onRestart,
@@ -49,6 +55,12 @@ export function GameHUD({
   showPause,
   turnTheme = null,
 }: GameHUDProps) {
+  const pathname = usePathname();
+  const resolvedGameId =
+    propsGameId ?? (pathname.split("/").filter(Boolean)[1] ?? "");
+  const hasGuide = Boolean(getGameHowToPlayGuide(resolvedGameId));
+  const [isHelpOpen, setIsHelpOpen] = useState(false);
+
   const { isFullscreen, isSupported, toggle } = useFullscreen();
   const backRipple = useTapRipple();
   const homeRipple = useTapRipple();
@@ -116,6 +128,21 @@ export function GameHUD({
       </div>
 
       <div className="flex items-center gap-1.5 sm:gap-2">
+        {hasGuide && (
+          <TactileSurface
+            as="button"
+            type="button"
+            onClick={() => {
+              soundManager.play("buttonClick");
+              setIsHelpOpen(true);
+            }}
+            className="tactile-btn grid h-9 w-9 place-items-center rounded-xl border border-[#e6e3dc] bg-white/85 text-xs font-bold text-[#1c1917] hover:bg-white active:bg-[#f0eee9]"
+            aria-label="How to play"
+            title="How to play"
+          >
+            <span className="relative z-10">?</span>
+          </TactileSurface>
+        )}
         {canReset && onRestart && (
           <TactileSurface
             as="button"
@@ -170,6 +197,13 @@ export function GameHUD({
         )}
       </div>
       <QuickReactionTrigger />
+      {hasGuide && (
+        <HowToPlayModal
+          gameId={resolvedGameId}
+          isOpen={isHelpOpen}
+          onClose={() => setIsHelpOpen(false)}
+        />
+      )}
     </header>
   );
 }

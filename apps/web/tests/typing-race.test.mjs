@@ -33,8 +33,8 @@ test("Typing Race: Metadata and platform configuration", () => {
   assert.equal(meta.category, "arcade");
   assert.equal(meta.status, "available");
   assert.equal(meta.isVisible, true);
-  // Strictly online multiplayer only (no single player or bot)
-  assert.deepEqual(meta.supportedModes, ["online-2p"]);
+  // Supports Ghost-Bot solo races and real-time online 2P sprints
+  assert.deepEqual(meta.supportedModes, ["pvp-bot", "online-2p"]);
 });
 
 test("Typing Race: Strict error stopping rule halts progress at first mismatch", () => {

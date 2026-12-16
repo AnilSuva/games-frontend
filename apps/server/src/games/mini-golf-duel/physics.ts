@@ -1,5 +1,7 @@
 import type {
   CourseDef,
+  MovingObstacleBounds,
+  MovingObstacleDef,
   PhysicsEvent,
   SimulationResult,
   TrajectoryPoint,
@@ -94,6 +96,34 @@ export function isCircleInRect(
 }
 
 /**
+ * Single source of truth for moving obstacle bounds and velocity at a given time.
+ * Never mutates the obstacle definition.
+ */
+export function getMovingObstacleBoundsAtTime(
+  obstacle: MovingObstacleDef,
+  elapsedMs: number
+): MovingObstacleBounds {
+  const safeElapsedMs = Number.isFinite(elapsedMs) ? elapsedMs : 0;
+  const hasValidPeriod = Number.isFinite(obstacle.periodMs) && obstacle.periodMs > 0;
+  const periodMs = hasValidPeriod ? obstacle.periodMs : 1;
+  const wrappedMs = hasValidPeriod ? ((safeElapsedMs % periodMs) + periodMs) % periodMs : 0;
+  const phase = hasValidPeriod ? (wrappedMs / periodMs) * 2 * Math.PI : 0;
+  const alpha = 0.5 + 0.5 * Math.sin(phase);
+  const cx = obstacle.startX + alpha * (obstacle.endX - obstacle.startX);
+  const cy = obstacle.startY + alpha * (obstacle.endY - obstacle.startY);
+  const width = obstacle.width;
+  const height = obstacle.height;
+  const left = cx - width / 2;
+  const right = cx + width / 2;
+  const top = cy - height / 2;
+  const bottom = cy + height / 2;
+  const dAlpha = hasValidPeriod ? (Math.PI / periodMs) * 1000 * Math.cos(phase) : 0;
+  const vx = dAlpha * (obstacle.endX - obstacle.startX);
+  const vy = dAlpha * (obstacle.endY - obstacle.startY);
+  return { cx, cy, left, right, top, bottom, width, height, vx, vy };
+}
+
+/**
  * Deterministic physics simulation of a golf shot on a given course.
  */
 export function simulateShot(
@@ -129,27 +159,16 @@ export function simulateShot(
   let lipOutTriggered = false;
 
   for (let step = 1; step <= MAX_STEPS; step++) {
+    let bouncedThisStep = false;
     const elapsedSec = step * DT;
     const currentSimTimeMs = initialTimeMs + elapsedSec * 1000;
 
     // 1. Moving obstacles collision (sweeper barriers)
     for (const obs of course.movingObstacles) {
-      const phase = ((currentSimTimeMs % obs.periodMs) / obs.periodMs) * 2 * Math.PI;
-      const alpha = 0.5 + 0.5 * Math.sin(phase);
-      const obsX = obs.startX + alpha * (obs.endX - obs.startX);
-      const obsY = obs.startY + alpha * (obs.endY - obs.startY);
+      const bounds = getMovingObstacleBoundsAtTime(obs, currentSimTimeMs);
+      const { left: minX, right: maxX, top: minY, bottom: maxY, width: obsWidth, height: obsHeight, vx: obsVx, vy: obsVy } = bounds;
 
-      // Sweeper barrier velocity
-      const dAlpha = (Math.PI / obs.periodMs) * 1000 * Math.cos(phase);
-      const obsVx = dAlpha * (obs.endX - obs.startX);
-      const obsVy = dAlpha * (obs.endY - obs.startY);
-
-      const minX = obsX - obs.width / 2;
-      const maxX = obsX + obs.width / 2;
-      const minY = obsY - obs.height / 2;
-      const maxY = obsY + obs.height / 2;
-
-      if (isCircleInRect(x, y, BALL_RADIUS, minX, minY, obs.width, obs.height)) {
+      if (isCircleInRect(x, y, BALL_RADIUS, minX, minY, obsWidth, obsHeight)) {
         // Robust rectangle collision normal
         let nx = 0;
         let ny = -1;
@@ -204,6 +223,7 @@ export function simulateShot(
           vx = obsVx + (relVx - (1 + e) * dot * nx) * 0.96;
           vy = obsVy + (relVy - (1 + e) * dot * ny) * 0.96;
 
+          bouncedThisStep = true;
           events.push({
             type: "wall_bounce",
             x: Math.round(x * 10) / 10,
@@ -340,7 +360,6 @@ export function simulateShot(
     y += vy * DT;
 
     // 5. Wall collisions
-    let bouncedThisStep = false;
     for (const wall of course.walls) {
       const q = closestPointOnSegment(wall.p1, wall.p2, { x, y });
       const dx = x - q.x;

@@ -49,6 +49,19 @@ export interface MovingObstacleDef {
   periodMs: number;
 }
 
+export interface MovingObstacleBounds {
+  cx: number;
+  cy: number;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  width: number;
+  height: number;
+  vx: number;
+  vy: number;
+}
+
 export interface CourseDef {
   id: string;
   name: string;
@@ -138,10 +151,15 @@ export interface MiniGolfGameState {
     waterHazard: boolean;
     finalPosition: Vector2;
     strokes: number;
+    initialTimeMs?: number;
   } | null;
   disconnectGraceExpiresAt?: number | null;
   disconnectedPlayerId?: string | null;
   turnExpiresAt?: number | null;
+  holeStartedAtMs?: number;
+  holePausedAtMs?: number | null;
+  holePausedDurationMs?: number;
+  holeElapsedMs?: number;
 }
 
 export type MiniGolfAction =

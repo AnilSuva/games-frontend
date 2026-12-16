@@ -73,11 +73,8 @@ test("Catalog Filters: getCatalogFilterCounts matches filtered lengths and exclu
     }
   }
 
-  assert.equal(filterComingSoonGames(GAME_MANIFESTS, "all").length, 4);
-  assert.deepEqual(
-    filterComingSoonGames(GAME_MANIFESTS, "board").map((g) => g.id),
-    ["chess"],
-  );
+  assert.equal(filterComingSoonGames(GAME_MANIFESTS, "all").length, 0);
+  assert.equal(filterComingSoonGames(GAME_MANIFESTS, "board").length, 0);
   assert.equal(filterComingSoonGames(GAME_MANIFESTS, "online").length, 0);
   assert.equal(filterComingSoonGames(GAME_MANIFESTS, "utility").length, 0);
 });

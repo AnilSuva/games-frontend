@@ -1,7 +1,9 @@
 "use client";
 
 import { ReactNode, useState } from "react";
+import { usePathname } from "next/navigation";
 import { DifficultySlider } from "./DifficultySlider";
+import { HowToPlayModal } from "./HowToPlayModal";
 import { soundManager } from "@/platform/audio";
 import { enterFullscreenIfAllowed } from "@/platform/fullscreen/fullscreenManager";
 import { haptics } from "@/platform/haptics/haptics";
@@ -10,6 +12,7 @@ import {
   clearRoomCodeFromCurrentUrl,
   readRoomCodeFromCurrentUrl,
 } from "@/platform/multiplayer/inviteLink";
+import { getGameHowToPlayGuide } from "@/platform/registry/howToPlayData";
 
 function ModeCartridgeIcon({ modeId }: { modeId: string }) {
   const lower = modeId.toLowerCase();
@@ -80,6 +83,8 @@ export interface GameModeConfig {
 }
 
 export interface GameModeSelectorProps {
+  /** Optional game ID used to auto-resolve unified How to Play guide */
+  gameId?: string;
   /** Game title shown in the header */
   gameTitle: string;
   /** Subtitle text (optional, defaults to "Select game mode") */
@@ -117,6 +122,7 @@ const ONLINE_MODE_ID_RE = /online|multi/;
  * - 1-tap segmented difficulty selection for Bot mode
  */
 export function GameModeSelector({
+  gameId: propsGameId,
   gameTitle,
   subtitle = "Select game mode",
   modes,
@@ -128,6 +134,13 @@ export function GameModeSelector({
   footer,
   className = "",
 }: GameModeSelectorProps) {
+  const pathname = usePathname();
+  const resolvedGameId =
+    propsGameId ?? (pathname.split("/").filter(Boolean)[1] ?? "");
+  const hasBuiltInGuide = Boolean(getGameHowToPlayGuide(resolvedGameId));
+  const showHowToPlay = Boolean(onHowToPlay) || hasBuiltInGuide;
+
+  const [isGuideOpen, setIsGuideOpen] = useState(false);
   const [currentScreen, setCurrentScreen] = useState<Screen>("main");
   const [activeModeId, setActiveModeId] = useState<string | null>(null);
   const [configValue, setConfigValue] = useState<string>("");
@@ -277,18 +290,22 @@ export function GameModeSelector({
               )
             )}
 
-            {onHowToPlay && (
+            {showHowToPlay && (
               <TactileSurface
                 as="button"
                 type="button"
                 onClick={() => {
                   soundManager.play("buttonClick");
-                  onHowToPlay();
+                  if (onHowToPlay) {
+                    onHowToPlay();
+                  } else {
+                    setIsGuideOpen(true);
+                  }
                 }}
                 style={{ animationDelay: `${modes.length * 55}ms` }}
                 className="mode-card-stagger tactile-btn group w-full min-h-[48px] sm:min-h-[52px] py-3 px-5 sm:px-6 rounded-xl sm:rounded-2xl bg-white hover:bg-[#faf9f6] active:bg-[#f0eee9] border border-[#e6e3dc] hover:border-[#1c1917] text-[#1c1917] flex items-center justify-center gap-2.5 cursor-pointer text-center"
               >
-                <span className="relative z-10 w-5 h-5 rounded-full border border-[#d2cecd] group-hover:border-[#1c1917] text-[#6b665f] group-hover:text-[#1c1917] flex items-center justify-center text-xs font-bold transition-colors">
+                <span className="relative z-10 w-5 h-5 rounded-md border border-[#d2cecd] group-hover:border-[#1c1917] text-[#6b665f] group-hover:text-[#1c1917] flex items-center justify-center text-xs font-bold transition-colors">
                   ?
                 </span>
                 <span className="relative z-10 text-sm sm:text-base font-semibold tracking-tight text-[#1c1917] group-hover:text-black transition-colors">
@@ -381,6 +398,14 @@ export function GameModeSelector({
           </div>
         </div>
       ) : null}
+
+      {hasBuiltInGuide && !onHowToPlay && (
+        <HowToPlayModal
+          gameId={resolvedGameId}
+          isOpen={isGuideOpen}
+          onClose={() => setIsGuideOpen(false)}
+        />
+      )}
     </div>
   );
 }

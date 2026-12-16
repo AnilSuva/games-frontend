@@ -151,6 +151,7 @@ export function GameContainer({ game }: GameContainerProps) {
       })}
 
       <GameHUD
+        gameId={game.id}
         lifecycle={lifecycle}
         onPause={handlePause}
         onRestart={handleRestart}

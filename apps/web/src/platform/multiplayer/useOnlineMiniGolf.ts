@@ -25,6 +25,7 @@ export interface AuthoritativeShotPayload {
   waterHazard: boolean;
   finalPosition: Vector2;
   strokes: number;
+  initialTimeMs?: number;
   nextPlayer?: MiniGolfPlayer;
   holeTransition?: {
     nextHoleIndex: number;
@@ -68,12 +69,14 @@ export interface OnlineMiniGolfState {
       lastSafePosition: Vector2;
     };
   };
+  holeElapsedMs?: number;
   disconnectGraceExpiresAt?: number | null;
   disconnectedPlayerId?: string | null;
 }
 
 export function useOnlineMiniGolf() {
   const [gameState, setGameState] = useState<OnlineMiniGolfState | null>(null);
+  const [gameStateReceivedAtMs, setGameStateReceivedAtMs] = useState<number>(0);
 
   const onRemoteShotRef = useRef<((shot: AuthoritativeShotPayload) => void) | null>(null);
 
@@ -85,6 +88,7 @@ export function useOnlineMiniGolf() {
         gameState: OnlineMiniGolfState;
       };
       setGameState(payload.gameState);
+      setGameStateReceivedAtMs(performance.now());
     } else if (envelope.type === "game.event") {
       const payload = envelope.payload as Record<string, unknown>;
       if (payload.type === "shot_resolved") {
@@ -92,12 +96,14 @@ export function useOnlineMiniGolf() {
       }
     } else if (envelope.type === "room.left") {
       setGameState(null);
+      setGameStateReceivedAtMs(0);
     }
   }, []);
 
   const handleRoomUpdated = useCallback((room: RoomDto) => {
     if (room.gameState) {
       setGameState(room.gameState as OnlineMiniGolfState);
+      setGameStateReceivedAtMs(performance.now());
     }
   }, []);
 
@@ -204,6 +210,7 @@ export function useOnlineMiniGolf() {
   return {
     ...multiplayer,
     gameState,
+    gameStateReceivedAtMs,
     myPlayerColor,
     isMyTurn,
     isWinner,

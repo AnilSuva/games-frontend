@@ -14,6 +14,18 @@ export interface CreateMiniGolfOptions {
   startingPlayer?: MiniGolfPlayer;
 }
 
+export function getHoleElapsedMs(
+  state: MiniGolfGameState,
+  now = Date.now()
+): number {
+  if (state.holeStartedAtMs === undefined) {
+    return state.holeElapsedMs ?? 0;
+  }
+  const effectiveNow = state.holePausedAtMs ?? now;
+  const pausedMs = state.holePausedDurationMs ?? 0;
+  return Math.max(0, effectiveNow - state.holeStartedAtMs - pausedMs);
+}
+
 export class MiniGolfAdapter
   implements GameAdapter<MiniGolfGameState, MiniGolfAction>
 {
@@ -35,6 +47,7 @@ export class MiniGolfAdapter
       opts.hostPlayerId && opts.guestPlayerId ? "in_progress" : "waiting";
 
     const course0 = COURSES[0];
+    const now = Date.now();
 
     return {
       currentHoleIndex: 0,
@@ -67,6 +80,10 @@ export class MiniGolfAdapter
       disconnectGraceExpiresAt: null,
       disconnectedPlayerId: null,
       turnExpiresAt: null,
+      holeStartedAtMs: now,
+      holePausedAtMs: null,
+      holePausedDurationMs: 0,
+      holeElapsedMs: 0,
     };
   }
 
@@ -183,6 +200,7 @@ export class MiniGolfAdapter
       const nextStartingPlayer: MiniGolfPlayer =
         state.startingPlayer === "orange" ? "blue" : "orange";
       const course0 = COURSES[0];
+      const now = Date.now();
 
       const nextState: MiniGolfGameState = {
         ...state,
@@ -214,6 +232,10 @@ export class MiniGolfAdapter
         lastShot: null,
         disconnectGraceExpiresAt: null,
         disconnectedPlayerId: null,
+        holeStartedAtMs: now,
+        holePausedAtMs: null,
+        holePausedDurationMs: 0,
+        holeElapsedMs: 0,
       };
 
       return { nextState };
@@ -241,13 +263,16 @@ export class MiniGolfAdapter
         }
       }
 
+      const now = Date.now();
+      const shotInitialTimeMs = getHoleElapsedMs(state, now);
+
       const currentCourse = COURSES[state.currentHoleIndex];
       const simResult = simulateShot(
         currentCourse,
         playerHole.ballPosition,
         aim,
         power,
-        Date.now()
+        shotInitialTimeMs
       );
 
       let nextStrokes = playerHole.strokes + 1;
@@ -287,6 +312,7 @@ export class MiniGolfAdapter
         waterHazard: simResult.waterHazard,
         finalPosition: nextPos,
         strokes: nextStrokes,
+        initialTimeMs: shotInitialTimeMs,
       };
 
       // Check if both players have finished the current hole
@@ -340,6 +366,10 @@ export class MiniGolfAdapter
               },
             },
             lastShot: lastShotData,
+            holeStartedAtMs: now,
+            holePausedAtMs: null,
+            holePausedDurationMs: 0,
+            holeElapsedMs: 0,
           };
 
           return {
@@ -383,6 +413,7 @@ export class MiniGolfAdapter
             holeScores: nextHoleScores,
             holeState: updatedHoleState,
             lastShot: lastShotData,
+            holeElapsedMs: shotInitialTimeMs,
           };
 
           return {
@@ -424,6 +455,7 @@ export class MiniGolfAdapter
           currentPlayer: nextPlayer,
           holeState: updatedHoleState,
           lastShot: lastShotData,
+          holeElapsedMs: shotInitialTimeMs,
         };
 
         return {
@@ -450,10 +482,18 @@ export class MiniGolfAdapter
     if (state.status !== "in_progress") {
       return state;
     }
+
+    const now = Date.now();
+
     return {
       ...state,
       disconnectGraceExpiresAt: graceExpiresAt,
       disconnectedPlayerId: playerId,
+      holePausedAtMs: state.holePausedAtMs == null ? now : state.holePausedAtMs,
+      holeElapsedMs:
+        state.holePausedAtMs == null
+          ? getHoleElapsedMs(state, now)
+          : state.holeElapsedMs,
     };
   }
 
@@ -461,10 +501,17 @@ export class MiniGolfAdapter
     state: MiniGolfGameState,
     _playerId: string
   ): MiniGolfGameState {
+    const addedPauseMs =
+      state.holePausedAtMs != null
+        ? Math.max(0, Date.now() - state.holePausedAtMs)
+        : 0;
+
     return {
       ...state,
       disconnectGraceExpiresAt: null,
       disconnectedPlayerId: null,
+      holePausedAtMs: null,
+      holePausedDurationMs: (state.holePausedDurationMs ?? 0) + addedPauseMs,
     };
   }
 
@@ -500,10 +547,20 @@ export class MiniGolfAdapter
     };
   }
 
+  public projectStateForPlayer(
+    state: MiniGolfGameState,
+    _playerId: string
+  ): MiniGolfGameState {
+    return {
+      ...state,
+      holeElapsedMs: getHoleElapsedMs(state, Date.now()),
+    };
+  }
+
   public serializeState(
     state: MiniGolfGameState,
     _forPlayerId?: string
   ): MiniGolfGameState {
-    return state;
+    return this.projectStateForPlayer(state, _forPlayerId ?? "");
   }
 }

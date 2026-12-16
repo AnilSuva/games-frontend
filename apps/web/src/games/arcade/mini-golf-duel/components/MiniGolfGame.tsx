@@ -455,7 +455,9 @@ export default function MiniGolfGame({
         shotData.events,
         shotData.finalPosition,
         shotData.sunk,
-        shotData.waterHazard
+        shotData.waterHazard,
+        undefined,
+        shotData.initialTimeMs
       );
     });
   }, [selectedMode, online]);
@@ -476,9 +478,19 @@ export default function MiniGolfGame({
       gs.holeState.blue.ballPosition,
       gs.holeState.orange.finished,
       gs.holeState.blue.finished,
-      turnSignature
+      turnSignature,
+      gs.holeElapsedMs,
+      online.gameStateReceivedAtMs
     );
-  }, [selectedMode, online.gameState, online.myPlayerColor]);
+  }, [selectedMode, online.gameState, online.myPlayerColor, online.gameStateReceivedAtMs]);
+
+  // Keep Phaser scene paused state in sync with React pause state
+  useEffect(() => {
+    if (inModeSelection) return;
+    const effectivePaused =
+      isPaused || (selectedMode === "online" && online.isMatchPaused);
+    sceneRef.current?.setPausedState(effectivePaused);
+  }, [inModeSelection, isPaused, selectedMode, online.isMatchPaused]);
 
   // Handle online game over events and sounds
   useEffect(() => {

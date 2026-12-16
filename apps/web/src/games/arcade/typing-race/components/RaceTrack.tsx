@@ -9,6 +9,7 @@ export interface RaceTrackProps {
   winner: TypingRaceOnlinePlayer | null;
   isRacing: boolean;
   localProgress?: number;
+  opponentName?: string;
 }
 
 function RaceCarSvg({
@@ -151,6 +152,7 @@ export function RaceTrack({
   winner,
   isRacing,
   localProgress,
+  opponentName = "Rival",
 }: RaceTrackProps) {
   const isMeOrange = myRole === "orange";
   const isMeBlue = myRole === "blue";
@@ -231,7 +233,7 @@ export function RaceTrack({
           {/* Lane Side Badge */}
           <div className="absolute left-2 top-1/2 -translate-y-1/2 z-10 flex items-center gap-2 pointer-events-none">
             <span className="px-2 py-0.5 rounded-md bg-orange-500/20 border border-orange-500/50 text-[10px] sm:text-[11px] font-bold text-orange-400 font-mono uppercase tracking-tight">
-              {isMeOrange ? "You (Orange)" : "Rival (Orange)"}
+              {isMeOrange ? "You (Orange)" : `${opponentName} (Orange)`}
             </span>
             <span className="text-[10px] text-slate-400 font-mono hidden xs:inline tabular-nums">
               {orangeStats.wpm} WPM • {Math.round(orangeProgress * 100)}%
@@ -271,7 +273,7 @@ export function RaceTrack({
           {/* Lane Side Badge */}
           <div className="absolute left-2 top-1/2 -translate-y-1/2 z-10 flex items-center gap-2 pointer-events-none">
             <span className="px-2 py-0.5 rounded-md bg-blue-500/20 border border-blue-500/50 text-[10px] sm:text-[11px] font-bold text-blue-400 font-mono uppercase tracking-tight">
-              {isMeBlue ? "You (Blue)" : "Rival (Blue)"}
+              {isMeBlue ? "You (Blue)" : `${opponentName} (Blue)`}
             </span>
             <span className="text-[10px] text-slate-400 font-mono hidden xs:inline tabular-nums">
               {blueStats.wpm} WPM • {Math.round(blueProgress * 100)}%
