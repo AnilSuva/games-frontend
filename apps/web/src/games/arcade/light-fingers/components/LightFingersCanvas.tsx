@@ -395,30 +395,20 @@ export const LightFingersCanvas: React.FC<LightFingersCanvasProps> = ({
   return (
     <div
       ref={containerRef}
-      className="relative w-full h-full flex items-center justify-center select-none touch-none"
-      style={{ containerType: "size", touchAction: "none" }}
+      className="relative w-full h-full select-none touch-none"
+      style={{ touchAction: "none" }}
     >
-      <div
-        className="relative select-none touch-none flex items-center justify-center shadow-2xl rounded-2xl overflow-hidden border-2 border-[#1c1917] bg-[#0c120c]"
-        style={{
-          aspectRatio: `${VIRTUAL_WIDTH} / ${VIRTUAL_HEIGHT}`,
-          width: "min(100cqw, calc(100cqh * 0.75), 560px)",
-          maxHeight: "100%",
-          touchAction: "none",
-        }}
-      >
-        <canvas
-          ref={canvasRef}
-          className="w-full h-full block cursor-grab active:cursor-grabbing select-none touch-none"
-          style={{ touchAction: "none" }}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={releasePointer}
-          onPointerCancel={releasePointer}
-          onLostPointerCapture={releasePointer}
-          onContextMenu={(e) => e.preventDefault()}
-        />
-      </div>
+      <canvas
+        ref={canvasRef}
+        className="w-full h-full block cursor-grab active:cursor-grabbing select-none touch-none"
+        style={{ touchAction: "none" }}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={releasePointer}
+        onPointerCancel={releasePointer}
+        onLostPointerCapture={releasePointer}
+        onContextMenu={(e) => e.preventDefault()}
+      />
     </div>
   );
 };

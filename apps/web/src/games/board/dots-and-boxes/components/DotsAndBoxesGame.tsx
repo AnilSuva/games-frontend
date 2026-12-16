@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useReducer, useCallback, useRef, useState } from "react";
+import { AspectRatioStage } from "@/components/game-host/AspectRatioStage";
 import type { GameHostProps, IGameController } from "@/games/common/types";
 import { GameModeSelector, type GameModeOption } from "@/components/game-ui/GameModeSelector";
 import { GameResultPopup } from "@/components/game-ui/GameResultPopup";
@@ -15,7 +16,6 @@ import { useOnlineDotsBoxes } from "@/platform/multiplayer/useOnlineDotsBoxes";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
 import type { Edge, PlatformPlayer } from "../logic/types";
 import { canClaimEdge } from "../logic/moves";
-import { haptics } from "@/platform/haptics/haptics";
 
 interface SessionConfig {
   mode: "1v1" | "vs-bot" | "online";
@@ -403,13 +403,16 @@ export default function DotsAndBoxesGame({
   }, [online, handleReturnToModes]);
 
   const startFreshMatchRef = useRef(startFreshMatch);
+  const handleReturnToModesRef = useRef(handleReturnToModes);
   useEffect(() => {
     startFreshMatchRef.current = startFreshMatch;
+    handleReturnToModesRef.current = handleReturnToModes;
   });
 
   useEffect(() => {
     const controller: IGameController = {
       restart: () => startFreshMatchRef.current(),
+      returnToModes: () => handleReturnToModesRef.current(),
     };
     onReady?.(controller);
   }, [onReady]);
@@ -451,7 +454,7 @@ export default function DotsAndBoxesGame({
     : null;
 
   return (
-    <div className="dab-game-root relative flex flex-col items-center justify-center w-full h-full p-3 sm:p-4 select-none">
+    <div className="dab-game-root relative flex flex-col items-center justify-center w-full h-full px-1.5 py-1 sm:px-4 sm:py-2 select-none overflow-hidden">
       {/* 1. Mode Selection Overlay */}
       {inModeSelection && (
         <GameModeSelector
@@ -485,69 +488,45 @@ export default function DotsAndBoxesGame({
         (sessionConfig.mode !== "online" ||
           online.connectionState === "in_game" ||
           onlineBoardState) && (
-          <div className="w-full max-w-[460px] flex flex-col items-center">
-            {/* Header / Score Badges */}
+          <div className="w-full h-full max-w-[540px] flex flex-col items-center justify-between gap-1.5 sm:gap-2 min-h-0">
+            {/* Compact Header / Score Badges */}
             <ScoreHeader
               state={sessionConfig.mode === "online" && onlineBoardState ? onlineBoardState : state}
               mode={sessionConfig.mode}
               botDifficulty={sessionConfig.difficulty}
               myOnlinePlayer={sessionConfig.mode === "online" ? online.myPlayerColor : undefined}
+              roomCode={sessionConfig.mode === "online" ? online.room?.roomCode ?? null : null}
+              onChangeMode={handleReturnToModes}
             />
 
-            {/* Board */}
-            <DotsAndBoxesBoard
-              state={sessionConfig.mode === "online" && onlineBoardState ? onlineBoardState : state}
-              onClaimEdge={handleClaimEdge}
-              disabled={
-                sessionConfig.mode === "online"
-                  ? !online.isMyTurn || online.isMatchPaused
-                  : state.status === "completed" ||
-                    (sessionConfig.mode === "vs-bot" && state.currentPlayer === "blue")
-              }
-              humanPlayer={
-                sessionConfig.mode === "vs-bot"
-                  ? "orange"
-                  : sessionConfig.mode === "online"
-                  ? online.myPlayerColor ?? undefined
-                  : undefined
-              }
-            />
-
-            {/* Bottom mode / reset strip */}
-            <div className="dab-action-bar w-full max-w-[440px] flex items-center justify-between px-1 mt-2 min-h-[32px]">
-              <button
-                type="button"
-                onClick={() => {
-                  haptics.tap();
-                  soundManager.play("buttonClick");
-                  handleReturnToModes();
-                }}
-                className="text-[11px] text-[#6b665f] sm:hover:text-[#1c1917] cursor-pointer p-1"
-              >
-                ← {sessionConfig.mode === "online" ? "Leave Room" : "Modes"}
-              </button>
-              {sessionConfig.mode === "online" && online.room ? (
-                <span className="text-[11px] font-mono text-[#9c978e]">
-                  Room: {online.room.roomCode}
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    haptics.tap();
-                    soundManager.play("buttonClick");
-                    startFreshMatch();
-                  }}
-                  className="tactile-btn px-3 py-1 text-xs font-medium text-[#6b665f] sm:hover:text-[#1c1917] bg-white border border-[#e6e3dc] rounded-lg cursor-pointer"
-                >
-                  Reset
-                </button>
-              )}
-            </div>
+            {/* Full-Stage Square Board */}
+            <AspectRatioStage
+              aspectRatio={1}
+              maxWidth={540}
+              className="flex-1 min-h-0 w-full"
+            >
+              <DotsAndBoxesBoard
+                state={sessionConfig.mode === "online" && onlineBoardState ? onlineBoardState : state}
+                onClaimEdge={handleClaimEdge}
+                disabled={
+                  sessionConfig.mode === "online"
+                    ? !online.isMyTurn || online.isMatchPaused
+                    : state.status === "completed" ||
+                      (sessionConfig.mode === "vs-bot" && state.currentPlayer === "blue")
+                }
+                humanPlayer={
+                  sessionConfig.mode === "vs-bot"
+                    ? "orange"
+                    : sessionConfig.mode === "online"
+                    ? online.myPlayerColor ?? undefined
+                    : undefined
+                }
+              />
+            </AspectRatioStage>
 
             {/* Online match paused indicator */}
             {sessionConfig.mode === "online" && online.isMatchPaused && (
-              <div className="mt-2 px-4 py-1.5 bg-[#fff7ed] border border-[#fed7aa] rounded-xl text-[#9a3412] text-xs font-medium text-center">
+              <div className="shrink-0 px-3 py-1 bg-[#fff7ed] border border-[#fed7aa] rounded-xl text-[#9a3412] text-xs font-medium text-center">
                 Opponent disconnected. Waiting {online.remainingGraceSeconds}s for reconnection...
               </div>
             )}

@@ -21,6 +21,8 @@ import { COLUMNS, ROWS, type Player } from "../logic/types";
 import { createResultSoundGuard, getResultSound } from "@/games/common/resultSound";
 import { useOnlineConnectFour } from "@/platform/multiplayer/useOnlineConnectFour";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
+import { AspectRatioStage } from "@/components/game-host/AspectRatioStage";
+import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 import { useBoardShockwave } from "@/components/game-ui/tactile/useBoardShockwave";
 import { haptics } from "@/platform/haptics/haptics";
 
@@ -91,6 +93,7 @@ export default function ConnectFourGame({
   const [dropStartY, setDropStartY] = useState<number>(0);
   const [hoveredCol, setHoveredCol] = useState<number | null>(null);
   const [focusedCol, setFocusedCol] = useState<number | null>(null);
+  const [boardStageWidth, setBoardStageWidth] = useState<number>(0);
 
   const isDropActiveRef = useRef<boolean>(false);
   const fallingDiscRef = useRef<HTMLDivElement | null>(null);
@@ -471,8 +474,10 @@ export default function ConnectFourGame({
   }, [online, handleReturnToModes]);
 
   const startFreshMatchRef = useRef(startFreshMatch);
+  const handleReturnToModesRef = useRef(handleReturnToModes);
   useEffect(() => {
     startFreshMatchRef.current = startFreshMatch;
+    handleReturnToModesRef.current = handleReturnToModes;
   });
 
   const executeMoveRef = useRef(executeMove);
@@ -483,6 +488,7 @@ export default function ConnectFourGame({
   useEffect(() => {
     const controller: IGameController = {
       restart: () => startFreshMatchRef.current(),
+      returnToModes: () => handleReturnToModesRef.current(),
     };
     onReady(controller);
   }, [onReady]);
@@ -761,7 +767,7 @@ export default function ConnectFourGame({
     : "Blue";
 
   return (
-    <div className="cf-game-root flex flex-col items-center justify-center w-full gap-1.5 sm:gap-2 px-3 py-2 select-none">
+    <div className="cf-game-root flex flex-col items-center justify-between w-full h-full min-h-0 gap-1 sm:gap-1.5 px-1 sm:px-2 py-0.5 sm:py-1.5 select-none">
       <div className="sr-only" role="status" aria-live="polite">
         {matchOver
           ? resultMessage
@@ -770,16 +776,16 @@ export default function ConnectFourGame({
           : `Player ${state.currentPlayer === "R" ? "1 (Orange)" : "2 (Blue)"}'s turn`}
       </div>
 
-      {/* Top Active Player Pills */}
-      <div className="w-full max-w-[360px] sm:max-w-[440px] grid grid-cols-2 gap-2">
+      {/* Single-Row Top Turn Pills + Compact Modes Chip */}
+      <div className="w-full max-w-[540px] shrink-0 grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 sm:gap-2">
         <div
-          className={`flex items-center justify-between px-3 py-1.5 rounded-xl border transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          className={`flex items-center justify-between px-2.5 py-1.5 rounded-xl border transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             player1Active || (hasWinner && currentWinner === "R")
-              ? "bg-[#fff7ed] border-[#fdba74] text-[#9a3412] scale-[1.03] shadow-xs opacity-100"
+              ? "bg-[#fff7ed] border-[#fdba74] text-[#9a3412] scale-[1.02] shadow-xs opacity-100"
               : "bg-white/85 border-[#e6e3dc] text-[#6b665f] scale-[0.98] opacity-70"
           }`}
         >
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
             <span className="w-2.5 h-2.5 rounded-full bg-[#e0530a] shrink-0" aria-hidden="true" />
             <span className="text-xs font-semibold truncate">{player1Label}</span>
           </div>
@@ -794,14 +800,34 @@ export default function ConnectFourGame({
           )}
         </div>
 
+        <div className="flex items-center gap-1 shrink-0">
+          {isOnline && online.room && (
+            <span className="hidden xs:inline-flex px-2 py-1 rounded-lg bg-white/85 border border-[#e6e3dc] text-[10px] font-mono font-bold text-[#6b665f]">
+              #{online.room.roomCode}
+            </span>
+          )}
+          <TactileSurface
+            as="button"
+            type="button"
+            onClick={() => {
+              soundManager.play("buttonClick");
+              handleReturnToModes();
+            }}
+            className="tactile-btn h-8 px-2.5 rounded-xl bg-white/90 hover:bg-white border border-[#e6e3dc] text-[11px] font-semibold text-[#1c1917] cursor-pointer flex items-center justify-center"
+            aria-label={isOnline ? "Leave Room" : "Change Mode"}
+          >
+            {isOnline ? "Leave" : "Modes"}
+          </TactileSurface>
+        </div>
+
         <div
-          className={`flex items-center justify-between px-3 py-1.5 rounded-xl border transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          className={`flex items-center justify-between px-2.5 py-1.5 rounded-xl border transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             player2Active || (hasWinner && currentWinner === "Y")
-              ? "bg-[#eff6ff] border-[#93c5fd] text-[#1d4ed8] scale-[1.03] shadow-xs opacity-100"
+              ? "bg-[#eff6ff] border-[#93c5fd] text-[#1d4ed8] scale-[1.02] shadow-xs opacity-100"
               : "bg-white/85 border-[#e6e3dc] text-[#6b665f] scale-[0.98] opacity-70"
           }`}
         >
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
             <span className="w-2.5 h-2.5 rounded-full bg-[#2563eb] shrink-0" aria-hidden="true" />
             <span className="text-xs font-semibold truncate">{player2Label}</span>
           </div>
@@ -819,14 +845,14 @@ export default function ConnectFourGame({
 
       {/* Online Disconnect / Turn Status Strip */}
       {isOnline && !online.isOpponentConnected && online.disconnectGraceSecondsRemaining === null && (
-        <span className="text-[11px] text-[#e0530a] font-medium animate-pulse">
+        <span className="text-[11px] shrink-0 text-[#e0530a] font-medium animate-pulse">
           Opponent disconnected
         </span>
       )}
 
       {/* Opponent Disconnected 30-Second Forfeit Countdown Banner */}
       {isOnline && online.disconnectGraceSecondsRemaining !== null && !isOnlineGameOver && (
-        <div className="w-full max-w-[360px] sm:max-w-[440px] px-3 py-1.5 bg-[#fff7ed] border border-[#fed7aa] rounded-xl flex items-center justify-between text-xs text-[#c2410c] shadow-xs">
+        <div className="w-full max-w-[540px] shrink-0 px-3 py-1 bg-[#fff7ed] border border-[#fed7aa] rounded-xl flex items-center justify-between text-xs text-[#c2410c] shadow-xs">
           <div className="flex items-center gap-2">
             <span className="relative flex h-2 w-2">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#ea580c] opacity-75" />
@@ -839,13 +865,13 @@ export default function ConnectFourGame({
         </div>
       )}
 
-      {/* Floating Column Preview Disc Row */}
+      {/* Floating Column Preview Disc Row aligned to fitted stage */}
       <div
-        className="w-full max-w-[540px] px-2 sm:px-3 pointer-events-none"
-        style={{ width: "min(92vw, calc((100dvh - 188px) * 7 / 6), 540px)" }}
+        className="w-full max-w-[560px] shrink-0 px-2 sm:px-3 pointer-events-none"
+        style={boardStageWidth > 0 ? { width: `${boardStageWidth}px` } : undefined}
         aria-hidden="true"
       >
-        <div className="grid grid-cols-7 gap-1.5 sm:gap-2 h-6 sm:h-7 items-center">
+        <div className="grid grid-cols-7 gap-1.5 sm:gap-2 h-5 sm:h-6 items-center">
           {Array.from({ length: 7 }).map((_, col) => {
             const showPreview =
               canPreviewAnyCol &&
@@ -854,7 +880,7 @@ export default function ConnectFourGame({
             return (
               <div key={col} className="flex items-center justify-center h-full">
                 {showPreview && (
-                  <div className="h-5 w-5 sm:h-6 sm:w-6">
+                  <div className="h-4.5 w-4.5 sm:h-5.5 sm:w-5.5">
                     <ConnectFourDisc
                       player={activeTurnPlayer === "R" ? "X" : "O"}
                       isPreview
@@ -867,7 +893,16 @@ export default function ConnectFourGame({
         </div>
       </div>
 
-      <div className={`active-board-connect relative ttt-board-frame rounded-2xl overflow-hidden ${boardKickClass}`} style={boardKickStyle}>
+      {/* Pixel-Exact 7x6 Connect Four Stage */}
+      <AspectRatioStage
+        aspectRatio={7 / 6}
+        maxWidth={560}
+        frameClassName={`ttt-board-frame rounded-2xl overflow-hidden ${boardKickClass}`}
+        frameStyle={boardKickStyle}
+        onStageResize={(sz) => {
+          setBoardStageWidth(sz.width);
+        }}
+      >
         {/* Layer 1: Base board with interactive buttons and static discs (z-0) */}
         <div
           className="w-full p-2 sm:p-3 bg-[#f7f5f0] rounded-2xl aspect-[7/6]"
@@ -1021,6 +1056,33 @@ export default function ConnectFourGame({
           />
         )}
 
+        {/* Rematch Pill shown only if result modal dismissed */}
+        {matchOver && isPopupDismissed && (
+          <div className="absolute bottom-3 inset-x-0 z-30 flex justify-center pointer-events-none">
+            <TactileSurface
+              as="button"
+              type="button"
+              onClick={() => {
+                soundManager.play("buttonClick");
+                if (isOnline) {
+                  online.requestRematch();
+                } else {
+                  startFreshMatch();
+                }
+              }}
+              className="pointer-events-auto tactile-btn px-4 py-1.5 rounded-full bg-white/95 border border-[#e6e3dc] shadow-md text-xs font-semibold text-[#1c1917] cursor-pointer"
+            >
+              {isOnline
+                ? online.hasRequestedRematch
+                  ? "Waiting for opponent..."
+                  : online.opponentRequestedRematch
+                  ? "Accept Rematch"
+                  : "Play Again"
+                : "Play Again"}
+            </TactileSurface>
+          </div>
+        )}
+
         {/* Result Popup - Appears after delay */}
         {matchOver && showResultPopup && !isPopupDismissed && (
           <GameResultPopup
@@ -1043,113 +1105,7 @@ export default function ConnectFourGame({
             }
           />
         )}
-      </div>
-
-      {/* Bottom Actions Area */}
-      <div className="cf-action-bar w-full max-w-[360px] sm:max-w-[440px] flex items-center justify-between px-1 min-h-[32px]">
-        {isOnline ? (
-          !isOnlineGameOver ? (
-            <div className="w-full flex items-center justify-between text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  haptics.tap();
-                  soundManager.play("buttonClick");
-                  handleReturnToModes();
-                }}
-                className="text-[11px] text-[#6b665f] sm:hover:text-[#1c1917] active:text-[#1c1917] transition-colors cursor-pointer p-1"
-              >
-                ← Leave Room
-              </button>
-
-              <span className="text-[11px] font-mono text-[#9c978e]">
-                Room: {online.room?.roomCode}
-              </span>
-            </div>
-          ) : isPopupDismissed ? (
-            <div className="w-full flex items-center justify-between text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  haptics.tap();
-                  soundManager.play("buttonClick");
-                  handleReturnToModes();
-                }}
-                className="text-[11px] text-[#6b665f] sm:hover:text-[#1c1917] active:text-[#1c1917] transition-colors cursor-pointer p-1"
-              >
-                ← Leave Room
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  haptics.tap();
-                  soundManager.play("buttonClick");
-                  online.requestRematch();
-                }}
-                className="text-[11px] text-[#6b665f] sm:hover:text-[#1c1917] active:text-[#1c1917] transition-colors cursor-pointer p-1"
-              >
-                {online.hasRequestedRematch
-                  ? "Waiting for opponent..."
-                  : online.opponentRequestedRematch
-                  ? "Accept Rematch"
-                  : "Play Again"}
-              </button>
-            </div>
-          ) : null
-        ) : !isGameOver ? (
-          <div className="w-full flex items-center justify-between text-xs">
-            <button
-              type="button"
-              onClick={() => {
-                haptics.tap();
-                soundManager.play("buttonClick");
-                handleReturnToModes();
-              }}
-              className="text-[11px] text-[#6b665f] sm:hover:text-[#1c1917] active:text-[#1c1917] transition-colors cursor-pointer p-1"
-            >
-              ← Modes
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                haptics.tap();
-                soundManager.play("buttonClick");
-                startFreshMatch();
-              }}
-              className="tactile-btn px-3.5 py-1 text-xs font-medium text-[#6b665f] sm:hover:text-[#1c1917] bg-white sm:hover:bg-[#faf9f6] active:bg-[#f0eee9] border border-[#e6e3dc] rounded-lg cursor-pointer"
-            >
-              Reset
-            </button>
-          </div>
-        ) : isPopupDismissed ? (
-          <div className="w-full flex items-center justify-between text-xs">
-            <button
-              type="button"
-              onClick={() => {
-                haptics.tap();
-                soundManager.play("buttonClick");
-                handleReturnToModes();
-              }}
-              className="text-[11px] text-[#6b665f] sm:hover:text-[#1c1917] active:text-[#1c1917] transition-colors cursor-pointer p-1"
-            >
-              ← Modes
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                soundManager.play("buttonClick");
-                startFreshMatch();
-              }}
-              className="text-[11px] text-[#6b665f] sm:hover:text-[#1c1917] active:text-[#1c1917] transition-colors cursor-pointer p-1"
-            >
-              Play Again
-            </button>
-          </div>
-        ) : null}
-      </div>
+      </AspectRatioStage>
     </div>
   );
 }

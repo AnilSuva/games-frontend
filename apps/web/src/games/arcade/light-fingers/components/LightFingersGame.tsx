@@ -5,8 +5,10 @@ import type { GameHostProps, IGameController } from "@/games/common/types";
 import { GameModeSelector, type GameModeOption } from "@/components/game-ui/GameModeSelector";
 import { GameResultPopup } from "@/components/game-ui/GameResultPopup";
 import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
+import { AspectRatioStage } from "@/components/game-host/AspectRatioStage";
 import { soundManager } from "@/platform/audio";
 import { haptics } from "@/platform/haptics/haptics";
+import { VIRTUAL_HEIGHT, VIRTUAL_WIDTH, type BotDifficulty } from "../config/constants";
 import { lightFingersAudio } from "../audio/lightFingersAudio";
 import { createInitialState, gameReducer } from "../logic/gameLogic";
 import { BotBrain } from "../bot/botBrain";
@@ -18,7 +20,6 @@ import type {
   LightFingersMode,
   PlayerId,
 } from "../logic/types";
-import type { BotDifficulty } from "../config/constants";
 
 const LIGHT_FINGERS_MODES: GameModeOption[] = [
   {
@@ -192,10 +193,19 @@ export default function LightFingersGame({
     callbacksRef.current.onLifecycleChange?.("playing");
   }, [selectedMode, difficulty]);
 
+  const handleReturnToModes = useCallback(() => {
+    isPausedRef.current = true;
+    pendingCanvasEventsRef.current = [];
+    setInModeSelection(true);
+    setIsPopupDismissed(false);
+    callbacksRef.current.onLifecycleChange?.("pre-game");
+  }, []);
+
   // Expose controller to platform
   useEffect(() => {
     const controller: IGameController = {
       restart: handleRestart,
+      returnToModes: handleReturnToModes,
       pause: () => {
         isPausedRef.current = true;
       },
@@ -209,7 +219,7 @@ export default function LightFingersGame({
       },
     };
     onReady(controller);
-  }, [onReady, handleRestart, difficulty]);
+  }, [onReady, handleRestart, handleReturnToModes, difficulty]);
 
   // Start selected match
   const handleStartGame = useCallback(
@@ -306,14 +316,6 @@ export default function LightFingersGame({
     [dispatchAction]
   );
 
-  const handleReturnToModes = useCallback(() => {
-    isPausedRef.current = true;
-    pendingCanvasEventsRef.current = [];
-    setInModeSelection(true);
-    setIsPopupDismissed(false);
-    callbacksRef.current.onLifecycleChange?.("pre-game");
-  }, []);
-
   if (inModeSelection) {
     return (
       <div className="relative w-full h-full min-h-[500px] flex items-center justify-center p-4">
@@ -345,8 +347,35 @@ export default function LightFingersGame({
   }
 
   return (
-    <div className="lf-game-root relative w-full h-full min-h-0 flex flex-col items-center justify-between p-2 sm:p-3 bg-[#f4f3ef] overflow-hidden select-none touch-none">
-      <div className="w-full flex-1 min-h-0 flex items-center justify-center">
+    <div className="lf-game-root relative w-full h-full min-h-0 flex flex-col items-center justify-between gap-1 sm:gap-1.5 p-0.5 sm:p-2 bg-[#f4f3ef] overflow-hidden select-none touch-none">
+      {/* Compact Single-Row Table Strip */}
+      <div className="w-full max-w-[460px] h-8 shrink-0 flex items-center justify-between px-2.5 rounded-xl bg-white/90 border border-[#e6e3dc] shadow-2xs text-xs">
+        <span className="text-[11px] font-semibold text-[#57534e] truncate">
+          {selectedMode === "1v1"
+            ? "Split Touch 1v1 • First to 15"
+            : `Bot (${difficulty}) • First to 15`}
+        </span>
+        <TactileSurface
+          as="button"
+          type="button"
+          onClick={() => {
+            haptics.tap();
+            soundManager.play("buttonClick");
+            handleReturnToModes();
+          }}
+          className="px-2 py-0.5 rounded-lg bg-[#f7f6f2] hover:bg-[#eeece6] border border-[#e6e3dc] text-[11px] font-semibold text-[#1c1917] cursor-pointer shrink-0"
+          aria-label="Change Mode"
+        >
+          Modes
+        </TactileSurface>
+      </div>
+
+      {/* Pixel-Exact Responsive Tabletop Stage */}
+      <AspectRatioStage
+        aspectRatio={VIRTUAL_WIDTH / VIRTUAL_HEIGHT}
+        frameClassName="rounded-2xl overflow-hidden bg-[#0c120c] shadow-xl"
+        borderOverlayClassName="border border-[#1c1917]/80"
+      >
         <LightFingersCanvas
           state={uiSnapshot}
           stateRef={gameStateRef}
@@ -355,40 +384,7 @@ export default function LightFingersGame({
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
         />
-      </div>
-
-      {/* Footer controls: Modes & Reset */}
-      <footer className="w-full flex items-center justify-between text-xs text-[#78746d] mt-2 px-2 max-w-[560px]">
-        <TactileSurface
-          as="button"
-          type="button"
-          onClick={() => {
-            haptics.tap();
-            handleReturnToModes();
-          }}
-          className="px-3 py-1.5 rounded-xl bg-white/80 hover:bg-white text-[#1a1917] font-medium border border-[#eeece6] transition-colors shadow-sm cursor-pointer"
-        >
-          Modes
-        </TactileSurface>
-
-        <span className="text-[11px] font-medium">
-          {selectedMode === "1v1"
-            ? "Split Touch 1v1 • First to 15"
-            : `Bot (${difficulty}) • First to 15`}
-        </span>
-
-        <TactileSurface
-          as="button"
-          type="button"
-          onClick={() => {
-            haptics.tap();
-            handleRestart();
-          }}
-          className="px-3 py-1.5 rounded-xl bg-white/80 hover:bg-white text-[#1a1917] font-medium border border-[#eeece6] transition-colors shadow-sm cursor-pointer"
-        >
-          Reset
-        </TactileSurface>
-      </footer>
+      </AspectRatioStage>
 
       {/* Result Popup */}
       {uiSnapshot.status === "finished" && !isPopupDismissed && (

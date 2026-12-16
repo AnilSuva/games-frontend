@@ -233,14 +233,17 @@ export default function TicTacToeGame({
   }, [online]);
 
   const startFreshMatchRef = useRef(startFreshMatch);
+  const handleReturnToModesRef = useRef(handleReturnToModes);
   useEffect(() => {
     startFreshMatchRef.current = startFreshMatch;
+    handleReturnToModesRef.current = handleReturnToModes;
   });
 
   // Connect platform pause/restart controller
   useEffect(() => {
     const controller: IGameController = {
       restart: () => startFreshMatchRef.current(),
+      returnToModes: () => handleReturnToModesRef.current(),
     };
     onReady(controller);
   }, [onReady]);
@@ -486,8 +489,8 @@ export default function TicTacToeGame({
         status={onlineStatus}
         winner={online.winnerMark}
         winningLine={online.gameState?.winningLine ?? null}
-        player1Label={online.myMark === "X" ? "You" : "Opponent"}
-        player2Label={online.myMark === "O" ? "You" : "Opponent"}
+        player1Label={online.myMark === "X" ? "You" : "Rival"}
+        player2Label={online.myMark === "O" ? "You" : "Rival"}
         isBoardDisabled={!onlineCanAct}
         liveAnnouncement={
           isOnlineGameOver
@@ -495,30 +498,11 @@ export default function TicTacToeGame({
             : `${online.isMyTurn ? "Your" : "Opponent's"} turn`
         }
         statusBanner={onlineBanner}
-        onCellClick={(i) => {
-          if (onlineCanAct && onlineBoard[i] === null) {
-            online.sendMove(i);
-          }
-        }}
-        footerLeft={
-          <button
-            type="button"
-            onClick={() => {
-              haptics.tap();
-              soundManager.play("buttonClick");
-              handleReturnToModes();
-            }}
-            className="text-[11px] text-[#6b665f] sm:hover:text-[#1c1917] active:text-[#1c1917] transition-colors cursor-pointer p-1"
-          >
-            ← Leave Room
-          </button>
-        }
-        footerRight={
-          !isOnlineGameOver ? (
-            <span className="text-[11px] font-mono text-[#9c978e]">
-              Room: {online.room?.roomCode}
-            </span>
-          ) : isPopupDismissed ? (
+        roomCode={online.room?.roomCode}
+        onReturnToModes={handleReturnToModes}
+        returnToModesLabel="Leave"
+        dismissedRematchAction={
+          isOnlineGameOver && isPopupDismissed ? (
             <button
               type="button"
               onClick={() => {
@@ -526,12 +510,17 @@ export default function TicTacToeGame({
                 soundManager.play("buttonClick");
                 online.requestRematch();
               }}
-              className="text-[11px] font-medium text-[#6b665f] sm:hover:text-[#1c1917] active:text-[#1c1917] transition-colors cursor-pointer p-1"
+              className="pointer-events-auto tactile-btn px-4 py-1.5 rounded-full bg-white/95 border border-[#e6e3dc] shadow-md text-xs font-semibold text-[#1c1917] cursor-pointer"
             >
               {rematchLabel}
             </button>
           ) : null
         }
+        onCellClick={(i) => {
+          if (onlineCanAct && onlineBoard[i] === null) {
+            online.sendMove(i);
+          }
+        }}
         popupSlot={
           isOnlineGameOver && showResultPopup && !isPopupDismissed ? (
             <GameResultPopup
@@ -581,30 +570,18 @@ export default function TicTacToeGame({
       status={state.status}
       winner={state.winner}
       winningLine={state.winningLine}
-      player1Label="Player 1"
-      player2Label={sessionConfig.mode === "vs-bot" ? "Bot" : "Player 2"}
+      player1Label="P1"
+      player2Label={sessionConfig.mode === "vs-bot" ? "Bot" : "P2"}
       isBoardDisabled={!isHumanTurn}
       liveAnnouncement={
         isGameOver
           ? resultMessage
           : `${isPlayer1Turn ? "Player 1 (Orange)" : "Player 2 (Blue)"}'s turn`
       }
-      onCellClick={handleCellClick}
-      footerLeft={
-        <button
-          type="button"
-          onClick={() => {
-            haptics.tap();
-            soundManager.play("buttonClick");
-            handleReturnToModes();
-          }}
-          className="text-[11px] text-[#6b665f] sm:hover:text-[#1c1917] active:text-[#1c1917] transition-colors cursor-pointer p-1"
-        >
-          ← Modes
-        </button>
-      }
-      footerRight={
-        !isGameOver ? (
+      onReturnToModes={handleReturnToModes}
+      returnToModesLabel="Modes"
+      dismissedRematchAction={
+        isGameOver && isPopupDismissed ? (
           <button
             type="button"
             onClick={() => {
@@ -612,24 +589,13 @@ export default function TicTacToeGame({
               soundManager.play("buttonClick");
               startFreshMatch();
             }}
-            className="tactile-btn px-3.5 py-1 text-xs font-medium text-[#6b665f] sm:hover:text-[#1c1917] bg-white sm:hover:bg-[#faf9f6] active:bg-[#f0eee9] border border-[#e6e3dc] rounded-lg cursor-pointer"
-          >
-            Reset
-          </button>
-        ) : isPopupDismissed ? (
-          <button
-            type="button"
-            onClick={() => {
-              haptics.tap();
-              soundManager.play("buttonClick");
-              startFreshMatch();
-            }}
-            className="text-[11px] font-medium text-[#6b665f] sm:hover:text-[#1c1917] active:text-[#1c1917] transition-colors cursor-pointer p-1"
+            className="pointer-events-auto tactile-btn px-4 py-1.5 rounded-full bg-white/95 border border-[#e6e3dc] shadow-md text-xs font-semibold text-[#1c1917] cursor-pointer"
           >
             Play Again
           </button>
         ) : null
       }
+      onCellClick={handleCellClick}
       popupSlot={
         isGameOver && showResultPopup && !isPopupDismissed ? (
           <GameResultPopup

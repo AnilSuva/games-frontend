@@ -5,6 +5,7 @@ import type { GameHostProps, IGameController } from "@/games/common/types";
 import { GameModeSelector, type GameModeOption } from "@/components/game-ui/GameModeSelector";
 import { GameResultPopup } from "@/components/game-ui/GameResultPopup";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
+import { AspectRatioStage } from "@/components/game-host/AspectRatioStage";
 import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 import { soundManager } from "@/platform/audio";
 import { haptics } from "@/platform/haptics/haptics";
@@ -334,8 +335,10 @@ export default function StarCatcherGame({
   }, [difficulty, online, selectedMode]);
 
   const handleRestartRef = useRef(handleRestart);
+  const handleBackToModeSelectRef = useRef(handleBackToModeSelect);
   useEffect(() => {
     handleRestartRef.current = handleRestart;
+    handleBackToModeSelectRef.current = handleBackToModeSelect;
   });
 
   // Online Rematch Trigger
@@ -600,6 +603,7 @@ export default function StarCatcherGame({
 
         const controller: IGameController = {
           restart: () => handleRestartRef.current(),
+          returnToModes: () => handleBackToModeSelectRef.current(),
           pause: () => scene.pauseGame(),
           resume: () => scene.resumeGame(),
           destroy: () => {
@@ -776,22 +780,21 @@ export default function StarCatcherGame({
   })();
 
   return (
-    <div className="relative w-full h-full flex flex-col items-center justify-center select-none overflow-hidden bg-[#07090e] p-2 sm:p-4">
+    <div className="relative w-full h-full flex flex-col items-center justify-center select-none overflow-hidden bg-[#07090e] p-0.5 sm:p-2">
       {/* Ambient Cosmic Radial Glows */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden">
         <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[500px] h-[300px] rounded-full bg-blue-600/10 blur-[100px]" />
         <div className="absolute -bottom-32 left-1/2 -translate-x-1/2 w-[500px] h-[300px] rounded-full bg-orange-600/10 blur-[100px]" />
       </div>
 
-      <div
-        className="relative flex flex-col items-center justify-center rounded-2xl overflow-hidden border border-slate-700/60 shadow-[0_0_35px_rgba(0,0,0,0.85)] ring-1 ring-white/10 bg-[#070a12]"
-        style={{
-          width:
-            "min(calc(100% - 0.5rem), calc((100dvh - 4.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * 360 / 600), 420px)",
-          aspectRatio: "360 / 600",
-          maxHeight: "100%",
-        }}
+      <AspectRatioStage
+        aspectRatio={GAME_WIDTH / GAME_HEIGHT}
+        frameClassName="rounded-2xl overflow-hidden shadow-[0_0_35px_rgba(0,0,0,0.85)] bg-[#070a12]"
+        borderOverlayClassName="border border-slate-700/60 ring-1 ring-white/10"
         onPointerDown={() => setHasInteracted(true)}
+        onStageResize={() => {
+          phaserGameRef.current?.scale.refresh();
+        }}
       >
         {/* Loading Overlay while Phaser bundle and textures are compiling on device */}
         {selectedMode === "online" && !isPhaserReady && (
@@ -991,7 +994,7 @@ export default function StarCatcherGame({
             playAgainText={playAgainButtonText}
           />
         )}
-      </div>
+      </AspectRatioStage>
     </div>
   );
 }

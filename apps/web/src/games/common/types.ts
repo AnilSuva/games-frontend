@@ -13,6 +13,7 @@ export interface IGameController {
   pause?: () => void;
   resume?: () => void;
   restart: () => void;
+  returnToModes?: () => void;
   destroy?: () => void;
 }
 

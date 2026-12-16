@@ -11,9 +11,15 @@ interface PauseModalProps {
   isOpen: boolean;
   onResume: () => void;
   onRestart: () => void;
+  onChangeMode?: () => void;
 }
 
-export function PauseModal({ isOpen, onResume, onRestart }: PauseModalProps) {
+export function PauseModal({
+  isOpen,
+  onResume,
+  onRestart,
+  onChangeMode,
+}: PauseModalProps) {
   const exitRipple = useTapRipple();
 
   if (!isOpen) return null;
@@ -26,6 +32,11 @@ export function PauseModal({ isOpen, onResume, onRestart }: PauseModalProps) {
   const handleRestart = () => {
     soundManager.play("buttonClick");
     onRestart();
+  };
+
+  const handleChangeMode = () => {
+    soundManager.play("buttonClick");
+    onChangeMode?.();
   };
 
   const handleExit = () => {
@@ -67,6 +78,16 @@ export function PauseModal({ isOpen, onResume, onRestart }: PauseModalProps) {
           >
             <span className="relative z-10">Restart</span>
           </TactileSurface>
+          {onChangeMode && (
+            <TactileSurface
+              as="button"
+              type="button"
+              onClick={handleChangeMode}
+              className="tactile-btn w-full py-2.5 px-4 rounded-xl font-semibold text-xs bg-[#faf9f6] hover:bg-[#eeece6] text-[#1c1917] border border-[#e6e3dc] cursor-pointer"
+            >
+              <span className="relative z-10">Change Mode</span>
+            </TactileSurface>
+          )}
           <Link
             href="/"
             onPointerDown={exitRipple.spawnRipple}

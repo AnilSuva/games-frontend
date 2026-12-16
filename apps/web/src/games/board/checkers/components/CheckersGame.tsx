@@ -28,6 +28,7 @@ import {
   type ResultSound,
 } from "@/games/common/resultSound";
 import { useOnlineCheckers } from "@/platform/multiplayer/useOnlineCheckers";
+import { AspectRatioStage } from "@/components/game-host/AspectRatioStage";
 import { useBoardShockwave } from "@/components/game-ui/tactile/useBoardShockwave";
 import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 import { haptics } from "@/platform/haptics/haptics";
@@ -651,13 +652,16 @@ export default function CheckersGame({
 
   // Connect platform pause/restart controller
   const startFreshMatchRef = useRef(startFreshMatch);
+  const handleReturnToModesRef = useRef(handleReturnToModes);
   useEffect(() => {
     startFreshMatchRef.current = startFreshMatch;
+    handleReturnToModesRef.current = handleReturnToModes;
   });
 
   useEffect(() => {
     const controller: IGameController = {
       restart: () => startFreshMatchRef.current(),
+      returnToModes: () => handleReturnToModesRef.current(),
     };
     onReady(controller);
   }, [onReady]);
@@ -719,98 +723,80 @@ export default function CheckersGame({
   }
 
   return (
-    <div className="ck-game-root relative w-full h-full flex flex-col items-center justify-between max-w-xl mx-auto p-3 sm:p-4 select-none">
-      {/* ─── Header Status & Captures Banner ──────────────────────────── */}
-      <header className="w-full flex items-center justify-between gap-2 mb-2.5">
-        {/* Blue Side Status Pill */}
+    <div className="ck-game-root relative w-full h-full min-h-0 flex flex-col items-center justify-between gap-1 sm:gap-1.5 p-0.5 sm:p-2 select-none">
+      {/* ─── Compact Single-Row Header & Captures Strip ───────────────── */}
+      <header className="w-full max-w-[540px] h-9 shrink-0 flex items-center justify-between gap-1.5">
+        {/* Blue Side Pill */}
         <div
-          className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             currentStatus === "in_progress" && currentPlayer === "blue"
-              ? "bg-[#eff6ff] border-[#93c5fd] scale-[1.03] shadow-xs opacity-100"
+              ? "bg-[#eff6ff] border-[#93c5fd] scale-[1.02] shadow-xs opacity-100"
               : "bg-white/85 border-[#e6e3dc] scale-[0.98] opacity-75"
           }`}
         >
-          <span className="w-3 h-3 rounded-full bg-[#2563eb] shrink-0" />
-          <div className="flex flex-col">
-            <span className="text-xs font-semibold text-[#1c1917] leading-none">
-              Blue {sessionConfig.mode === "vs-bot" ? "(Bot)" : ""}
-            </span>
-            <span className="text-[10px] text-[#6b665f] mt-0.5 tabular-nums">
-              Captured: {currentBlueCaptures}
-            </span>
-          </div>
-          {currentStatus === "in_progress" && currentPlayer === "blue" && (
-            <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
-              <span className="animate-ping motion-reduce:animate-none absolute inline-flex h-full w-full rounded-full bg-[#2563eb] opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-[#2563eb]" />
-            </span>
-          )}
+          <span className="w-2.5 h-2.5 rounded-full bg-[#2563eb] shrink-0" />
+          <span className="text-xs font-semibold text-[#1c1917] leading-none truncate">
+            {sessionConfig.mode === "vs-bot" ? "Bot" : "Blue"}
+          </span>
+          <span className="text-xs font-bold text-[#2563eb] tabular-nums leading-none">
+            {currentBlueCaptures}
+          </span>
         </div>
 
-        {/* Center Match Status */}
-        <div className="flex flex-col items-center">
+        {/* Center Status + Modes Chip */}
+        <div className="flex items-center gap-1 shrink-0">
           {hasForcedJumps && currentStatus === "in_progress" && (
-            <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200 uppercase tracking-wide animate-pulse">
-              Jump Required
+            <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200 uppercase animate-pulse">
+              Jump!
             </span>
           )}
-          {currentActivePiece !== null && (
-            <span className="text-[10px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200 mt-0.5">
-              Multi-Jump Active
-            </span>
-          )}
-          {currentStatus === "in_progress" && !hasForcedJumps && currentActivePiece === null && (
-            <span className="text-[11px] font-medium text-[#6b665f]">
-              {currentPlayer === "orange" ? "Orange Turn" : "Blue Turn"}
-            </span>
-          )}
-          {/* Online 1-Minute Move Timer */}
           {isOnlineMode && currentStatus === "in_progress" && !online.isMatchPaused && online.turnSecondsRemaining !== null && (
-            <div
-              className={`flex items-center gap-1 text-[11px] font-mono font-bold px-2 py-0.5 rounded-full border mt-0.5 shadow-2xs transition-colors ${
+            <span
+              className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border tabular-nums ${
                 online.turnSecondsRemaining <= 10
                   ? "bg-red-50 text-red-600 border-red-200 animate-pulse"
-                  : "bg-stone-50 text-stone-700 border-stone-200"
+                  : "bg-white/90 text-stone-700 border-[#e6e3dc]"
               }`}
             >
-              <span className="text-[10px]">⏱</span>
-              <span>
-                {Math.floor(online.turnSecondsRemaining / 60)}:
-                {String(online.turnSecondsRemaining % 60).padStart(2, "0")}
-              </span>
-            </div>
+              {Math.floor(online.turnSecondsRemaining / 60)}:
+              {String(online.turnSecondsRemaining % 60).padStart(2, "0")}
+            </span>
           )}
+          <TactileSurface
+            as="button"
+            type="button"
+            onClick={() => {
+              soundManager.play("buttonClick");
+              handleReturnToModes();
+            }}
+            className="tactile-btn h-8 px-2.5 rounded-xl bg-white/90 hover:bg-white text-[#1c1917] text-[11px] font-semibold border border-[#e6e3dc] cursor-pointer flex items-center justify-center"
+            aria-label="Change Mode"
+          >
+            Modes
+          </TactileSurface>
         </div>
 
-        {/* Orange Side Status Pill */}
+        {/* Orange Side Pill */}
         <div
-          className={`flex items-center gap-2 text-right px-3 py-1.5 rounded-xl border transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          className={`flex items-center gap-1.5 text-right px-2.5 py-1.5 rounded-xl border transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             currentStatus === "in_progress" && currentPlayer === "orange"
-              ? "bg-[#fff7ed] border-[#fdba74] scale-[1.03] shadow-xs opacity-100"
+              ? "bg-[#fff7ed] border-[#fdba74] scale-[1.02] shadow-xs opacity-100"
               : "bg-white/85 border-[#e6e3dc] scale-[0.98] opacity-75"
           }`}
         >
-          {currentStatus === "in_progress" && currentPlayer === "orange" && (
-            <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
-              <span className="animate-ping motion-reduce:animate-none absolute inline-flex h-full w-full rounded-full bg-[#e0530a] opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-[#e0530a]" />
-            </span>
-          )}
-          <div className="flex flex-col items-end">
-            <span className="text-xs font-semibold text-[#1c1917] leading-none">
-              Orange
-            </span>
-            <span className="text-[10px] text-[#6b665f] mt-0.5 tabular-nums">
-              Captured: {currentOrangeCaptures}
-            </span>
-          </div>
-          <span className="w-3 h-3 rounded-full bg-[#e0530a] shrink-0" />
+          <span className="text-xs font-bold text-[#e0530a] tabular-nums leading-none">
+            {currentOrangeCaptures}
+          </span>
+          <span className="text-xs font-semibold text-[#1c1917] leading-none">
+            Orange
+          </span>
+          <span className="w-2.5 h-2.5 rounded-full bg-[#e0530a] shrink-0" />
         </div>
       </header>
 
       {/* ─── Disconnect Grace Warning Banner (Online Mode) ─────────────── */}
       {isOnlineMode && online.isMatchPaused && (
-        <div className="w-full bg-amber-500/10 border border-amber-500/20 text-amber-800 px-3 py-2 rounded-xl text-xs text-center font-medium mb-2 animate-pulse">
+        <div className="w-full max-w-[540px] shrink-0 bg-amber-500/10 border border-amber-500/20 text-amber-800 px-3 py-1 rounded-xl text-xs text-center font-medium animate-pulse">
           Opponent disconnected. Forfeiting in {online.disconnectGraceSecondsRemaining}s...
         </div>
       )}
@@ -831,12 +817,14 @@ export default function CheckersGame({
         }
       `}</style>
 
-      {/* ─── 8x8 Board Container ────────────────────────────────────────── */}
-      <main className="w-full flex-1 min-h-0 flex items-center justify-center p-1 sm:p-2">
-        <div
-          className={`ck-board-frame ttt-board-frame relative aspect-square bg-white/95 p-2.5 sm:p-3 rounded-2xl sm:rounded-3xl border border-[#e6e3dc] overflow-hidden ${boardKickClass}`}
-          style={boardKickStyle}
-        >
+      {/* ─── Pixel-Exact 8x8 Board Stage ──────────────────────────────── */}
+      <AspectRatioStage
+        aspectRatio={1}
+        maxWidth={540}
+        frameClassName={`ttt-board-frame bg-white/95 p-2 sm:p-2.5 rounded-2xl sm:rounded-3xl overflow-hidden ${boardKickClass}`}
+        frameStyle={boardKickStyle}
+        borderOverlayClassName="border border-[#e6e3dc]"
+      >
           <div className="relative z-[5] grid grid-cols-8 grid-rows-8 w-full h-full rounded-xl overflow-hidden border border-[#d6cec0]">
             {Array.from({ length: 64 }, (_, renderIndex) => {
               // Handle perspective flipping for Blue in online mode
@@ -988,37 +976,7 @@ export default function CheckersGame({
               );
             })}
           </div>
-        </div>
-      </main>
-
-      {/* ─── Footer Controls ───────────────────────────────────────────── */}
-      <footer className="w-full flex items-center justify-between text-xs text-[#6b665f] mt-1.5 px-2">
-        <TactileSurface
-          as="button"
-          type="button"
-          onClick={handleReturnToModes}
-          className="tactile-btn px-3 py-1.5 rounded-xl bg-white/85 hover:bg-white text-[#1c1917] font-medium border border-[#e6e3dc]"
-        >
-          <span className="relative z-10">Modes</span>
-        </TactileSurface>
-
-        <span className="text-[11px] font-medium">
-          {sessionConfig.mode === "1v1"
-            ? "Local Match"
-            : sessionConfig.mode === "vs-bot"
-            ? `Bot (${sessionConfig.difficulty})`
-            : `Online (${online.myRole ?? "Spectating"})`}
-        </span>
-
-        <TactileSurface
-          as="button"
-          type="button"
-          onClick={() => startFreshMatch()}
-          className="tactile-btn px-3 py-1.5 rounded-xl bg-white/85 hover:bg-white text-[#1c1917] font-medium border border-[#e6e3dc]"
-        >
-          <span className="relative z-10">Reset</span>
-        </TactileSurface>
-      </footer>
+      </AspectRatioStage>
 
       {/* ─── Result Popup ──────────────────────────────────────────────── */}
       {showResultPopup && !isPopupDismissed && (

@@ -11,6 +11,7 @@ import { createResultSoundGuard, getResultSound } from "@/games/common/resultSou
 import { observePhaserResize } from "@/games/common/phaserResize";
 import { useOnlineBrickBlast } from "@/platform/multiplayer/useOnlineBrickBlast";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
+import { AspectRatioStage } from "@/components/game-host/AspectRatioStage";
 import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 import { haptics } from "@/platform/haptics/haptics";
 
@@ -240,8 +241,9 @@ export default function BrickBlastGame({
     onGameOver,
   ]);
 
-  // Stable ref to the current restart handler
+  // Stable refs to latest handlers inside Phaser lifecycle
   const handleRestartRef = useRef<() => void>(() => {});
+  const handleReturnToModesRef = useRef<() => void>(() => {});
 
   const handleRestart = useCallback(() => {
     if (selectedMode === "online") {
@@ -259,6 +261,7 @@ export default function BrickBlastGame({
 
   useEffect(() => {
     handleRestartRef.current = handleRestart;
+    handleReturnToModesRef.current = handleReturnToModes;
   });
 
   const handleSelectConfiguredMode = useCallback(
@@ -406,6 +409,7 @@ export default function BrickBlastGame({
 
         const controller: IGameController = {
           restart: () => handleRestartRef.current(),
+          returnToModes: () => handleReturnToModesRef.current(),
           pause: () => scene.pauseGame(),
           resume: () => scene.resumeGame(),
           destroy: () => {
@@ -518,38 +522,84 @@ export default function BrickBlastGame({
     : "Play Again";
 
   return (
-    <div className="flex flex-col items-center w-full gap-2 select-none px-2">
-      {/* Compact Top Pill HUD */}
-      <div className="w-full max-w-[360px] flex items-center justify-between px-3 py-1.5 bg-white/90 backdrop-blur-md border border-[#e6e3dc] rounded-2xl text-xs shadow-xs">
-        <div className="flex items-center gap-1.5 font-semibold text-[#1c1917]">
-          <span className="w-2.5 h-2.5 rounded-full bg-[#2563eb]" />
-          <span>{selectedMode === "vs-bot" ? "Blue (Bot)" : isOnline && online.myRole === "blue" ? "You (Blue)" : "Blue"}</span>
+    <div className="flex flex-col items-center justify-between w-full h-full min-h-0 gap-1 sm:gap-1.5 select-none px-0.5 sm:px-2">
+      {/* Compact Single-Line Top Pill HUD */}
+      <div className="w-full max-w-[460px] h-9 shrink-0 flex items-center justify-between px-2.5 bg-white/90 backdrop-blur-md border border-[#e6e3dc] rounded-xl text-xs shadow-2xs gap-2">
+        <div className="flex items-center gap-1.5 font-semibold text-[#1c1917] min-w-0">
+          <span className="w-2.5 h-2.5 rounded-full bg-[#2563eb] shrink-0" />
+          <span className="truncate">{selectedMode === "vs-bot" ? "Bot" : isOnline && online.myRole === "blue" ? "You" : "Blue"}</span>
         </div>
 
-        {isOnline && online.isMatchPaused && online.disconnectGraceSecondsRemaining !== null ? (
-          <span className="text-amber-600 font-semibold animate-pulse text-[11px]">
-            DC • {online.disconnectGraceSecondsRemaining}s
-          </span>
-        ) : (
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[#78746d] bg-[#f7f6f2] px-2 py-0.5 rounded-full border border-[#e6e3dc]">
-            Brick Blast
-          </span>
-        )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {isOnline && online.isMatchPaused && online.disconnectGraceSecondsRemaining !== null ? (
+            <span className="text-amber-600 font-semibold animate-pulse text-[11px]">
+              DC • {online.disconnectGraceSecondsRemaining}s
+            </span>
+          ) : (
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#78746d] bg-[#f7f6f2] px-2 py-0.5 rounded-full border border-[#e6e3dc]">
+              Brick Blast
+            </span>
+          )}
+        </div>
 
-        <div className="flex items-center gap-1.5 font-semibold text-[#1c1917]">
-          <span>{isOnline && online.myRole === "orange" ? "You (Orange)" : selectedMode === "vs-bot" ? "You (Orange)" : "Orange"}</span>
-          <span className="w-2.5 h-2.5 rounded-full bg-[#e0530a]" />
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 font-semibold text-[#1c1917]">
+            <span className="truncate">{isOnline && online.myRole === "orange" ? "You" : selectedMode === "vs-bot" ? "You" : "Orange"}</span>
+            <span className="w-2.5 h-2.5 rounded-full bg-[#e0530a] shrink-0" />
+          </div>
+          <TactileSurface
+            as="button"
+            type="button"
+            onClick={() => {
+              haptics.tap();
+              soundManager.play("buttonClick");
+              handleReturnToModes();
+            }}
+            className="px-2 py-0.5 rounded-lg bg-[#f7f6f2] hover:bg-[#eeece6] border border-[#e6e3dc] text-[11px] font-semibold text-[#1c1917] cursor-pointer"
+            aria-label="Change Mode"
+          >
+            Modes
+          </TactileSurface>
         </div>
       </div>
 
-      {/* 2-Player Arena Container */}
-      <div className="active-board-brick ttt-board-frame relative aspect-[360/580] overflow-hidden rounded-2xl border border-[#e6e3dc] bg-[#faf9f6]">
+      {/* Pixel-Exact 2-Player Arena Stage (Zero Pillarboxes) */}
+      <AspectRatioStage
+        aspectRatio={GAME_WIDTH / GAME_HEIGHT}
+        frameClassName="ttt-board-frame rounded-2xl overflow-hidden bg-[#faf9f6]"
+        borderOverlayClassName="border border-[#e6e3dc]"
+        onStageResize={() => {
+          phaserGameRef.current?.scale.refresh();
+        }}
+      >
         <div
           ref={containerRef}
           className="w-full h-full touch-none"
           tabIndex={0}
           aria-label="Brick Blast 2-Player Game Arena"
         />
+
+        {isMatchOver && isPopupDismissed && (
+          <div className="absolute bottom-3 inset-x-0 z-20 flex justify-center pointer-events-none">
+            <TactileSurface
+              as="button"
+              type="button"
+              onClick={() => {
+                haptics.tap();
+                soundManager.play("buttonClick");
+                if (isOnline) {
+                  online.requestRematch();
+                } else {
+                  handleRestart();
+                }
+              }}
+              disabled={isOnline && online.hasRequestedRematch && !online.opponentRequestedRematch}
+              className="pointer-events-auto tactile-btn px-4 py-1.5 rounded-full bg-white/95 border border-[#e6e3dc] shadow-md text-xs font-semibold text-[#1c1917] cursor-pointer disabled:opacity-50"
+            >
+              {rematchText}
+            </TactileSurface>
+          </div>
+        )}
 
         {isMatchOver && !isPopupDismissed && (
           <GameResultPopup
@@ -572,75 +622,7 @@ export default function BrickBlastGame({
             }}
           />
         )}
-      </div>
-
-      {/* Minimal Bottom Control Bar: Modes & Reset */}
-      <div className="w-full max-w-[380px] flex items-center justify-between px-1 min-h-[32px]">
-        {!isMatchOver ? (
-          <div className="w-full flex items-center justify-between text-xs">
-            <TactileSurface
-              as="button"
-              type="button"
-              onClick={() => {
-                haptics.tap();
-                soundManager.play("buttonClick");
-                handleReturnToModes();
-              }}
-              className="text-[11px] text-[#6b665f] sm:hover:text-[#1c1917] active:text-[#1c1917] transition-colors cursor-pointer px-2 py-1 rounded-lg"
-            >
-              <span className="relative z-10">← Modes</span>
-            </TactileSurface>
-
-            {!isOnline && (
-              <TactileSurface
-                as="button"
-                type="button"
-                onClick={() => {
-                  haptics.tap();
-                  soundManager.play("buttonClick");
-                  handleRestart();
-                }}
-                className="tactile-btn px-3.5 py-1 text-xs font-medium text-[#6b665f] sm:hover:text-[#1c1917] bg-white sm:hover:bg-[#faf9f6] active:bg-[#f0eee9] border border-[#e6e3dc] rounded-lg cursor-pointer"
-              >
-                <span className="relative z-10">Reset</span>
-              </TactileSurface>
-            )}
-          </div>
-        ) : isPopupDismissed ? (
-          <div className="w-full flex items-center justify-between text-xs">
-            <TactileSurface
-              as="button"
-              type="button"
-              onClick={() => {
-                haptics.tap();
-                soundManager.play("buttonClick");
-                handleReturnToModes();
-              }}
-              className="text-[11px] text-[#6b665f] sm:hover:text-[#1c1917] active:text-[#1c1917] transition-colors cursor-pointer px-2 py-1 rounded-lg"
-            >
-              <span className="relative z-10">← Modes</span>
-            </TactileSurface>
-
-            <TactileSurface
-              as="button"
-              type="button"
-              onClick={() => {
-                haptics.tap();
-                soundManager.play("buttonClick");
-                if (isOnline) {
-                  online.requestRematch();
-                } else {
-                  handleRestart();
-                }
-              }}
-              disabled={isOnline && online.hasRequestedRematch && !online.opponentRequestedRematch}
-              className="text-[11px] font-medium text-[#6b665f] sm:hover:text-[#1c1917] active:text-[#1c1917] transition-colors cursor-pointer px-2 py-1 rounded-lg disabled:opacity-50"
-            >
-              <span className="relative z-10">{rematchText}</span>
-            </TactileSurface>
-          </div>
-        ) : null}
-      </div>
+      </AspectRatioStage>
     </div>
   );
 }

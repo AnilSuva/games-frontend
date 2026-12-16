@@ -55,7 +55,7 @@ export function ChainReactionBoard({
   const isBoardInteractive = !disabled && isHumanTurn;
 
   return (
-    <div className="cr-board-frame relative aspect-[3/4] mx-auto select-none touch-none flex flex-col justify-center">
+    <div className="cr-board-frame relative w-full h-full mx-auto select-none touch-none flex flex-col justify-center">
       {/* Floating multi-wave chain combo badge */}
       {cascadeCombo >= 2 && (
         <div

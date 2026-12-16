@@ -623,6 +623,9 @@ export default function WallMazeGame({
       restart: () => {
         handleRestart();
       },
+      returnToModes: () => {
+        handleReturnToModes();
+      },
       destroy: () => {
         generationRef.current += 1;
         botAbortControllerRef.current?.abort();
@@ -633,7 +636,7 @@ export default function WallMazeGame({
       },
     };
     onReady?.(controller);
-  }, [onReady, handleRestart, sessionConfig.mode, online]);
+  }, [onReady, handleRestart, handleReturnToModes, sessionConfig.mode, online]);
 
   // Cell click (Move Mode)
   const handleCellClick = useCallback(
@@ -895,41 +898,12 @@ export default function WallMazeGame({
 
   // 3. Active Game Stage (Strict 100dvh fit, zero scroll)
   return (
-    <div className="relative w-full h-full flex flex-col items-center justify-center px-3 py-1.5 select-none touch-none overflow-hidden">
-      <div
-        className="w-full flex flex-col items-center justify-center gap-1.5 sm:gap-2"
-        style={{
-          width:
-            sessionConfig.mode === "online-2p"
-              ? "min(92vw, calc(100dvh - 260px), 440px)"
-              : "min(92vw, calc(100dvh - 224px), 460px)",
-        }}
-      >
-        {/* Online Seat Badge & Room Strip */}
-        {sessionConfig.mode === "online-2p" && (
-          <div className="w-full flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl bg-white border border-[#e6e3dc] shadow-2xs text-[11px]">
-            <div className="flex items-center gap-1.5 font-semibold text-[#1c1917] min-w-0">
-              <span
-                className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                  online.myMark === "X" ? "bg-[#e0530a]" : "bg-[#2563eb]"
-                }`}
-              />
-              <span className="truncate">
-                {online.myMark === "X"
-                  ? "You are Orange — Reach Top ▲"
-                  : "You are Blue — Reach Bottom ▼"}
-              </span>
-            </div>
-            {online.connectionState === "reconnecting" ? (
-              <span className="text-[10px] font-semibold text-[#e0530a] animate-pulse shrink-0">
-                Reconnecting...
-              </span>
-            ) : online.room ? (
-              <span className="text-[10px] font-mono text-[#6b665f] shrink-0">
-                Room:{" "}
-                <strong className="text-[#1c1917]">{online.room.roomCode}</strong>
-              </span>
-            ) : null}
+    <div className="relative w-full h-full flex flex-col items-center justify-center px-1.5 py-1 sm:px-4 sm:py-2 select-none touch-none overflow-hidden">
+      <div className="w-full h-full max-w-[520px] min-h-0 flex flex-col items-center justify-between gap-1 sm:gap-1.5">
+        {/* Online Reconnection Banner (when actively reconnecting only) */}
+        {sessionConfig.mode === "online-2p" && online.connectionState === "reconnecting" && (
+          <div className="w-full shrink-0 px-2.5 py-1 rounded-xl bg-[#fff7ed] border border-[#fed7aa] text-center text-[10px] font-semibold text-[#e0530a] animate-pulse">
+            Reconnecting to room {online.room?.roomCode ?? ""}...
           </div>
         )}
 
@@ -944,6 +918,8 @@ export default function WallMazeGame({
               : "X"
           }
           isBotThinking={isBotThinking}
+          roomCode={sessionConfig.mode === "online-2p" ? online.room?.roomCode ?? null : null}
+          onChangeMode={handleReturnToModes}
         />
 
         {/* 9x9 Board + 8x8 Wall Channels */}
@@ -973,7 +949,7 @@ export default function WallMazeGame({
         />
 
         {/* Fixed-Height Status Strip + Bottom Control Dock */}
-        <div className="w-full flex flex-col gap-1.5 pt-0.5">
+        <div className="w-full shrink-0 flex flex-col gap-1">
           <div
             role="status"
             aria-live="polite"

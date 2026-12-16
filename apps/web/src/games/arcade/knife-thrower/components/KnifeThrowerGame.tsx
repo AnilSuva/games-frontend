@@ -5,6 +5,7 @@ import type { GameHostProps, IGameController } from "@/games/common/types";
 import { GameModeSelector, type GameModeOption } from "@/components/game-ui/GameModeSelector";
 import { GameResultPopup } from "@/components/game-ui/GameResultPopup";
 import { soundManager } from "@/platform/audio";
+import { AspectRatioStage } from "@/components/game-host/AspectRatioStage";
 import { GAME_WIDTH, GAME_HEIGHT, WINNING_SCORE } from "../config/constants";
 import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 import { haptics } from "@/platform/haptics/haptics";
@@ -138,8 +139,10 @@ export default function KnifeThrowerGame({
   }, [difficulty, selectedMode]);
 
   const handleRestartRef = useRef(handleRestart);
+  const handleBackToModeSelectRef = useRef(handleBackToModeSelect);
   useEffect(() => {
     handleRestartRef.current = handleRestart;
+    handleBackToModeSelectRef.current = handleBackToModeSelect;
   });
 
   // Phaser Initialization when mode selection completes
@@ -243,6 +246,7 @@ export default function KnifeThrowerGame({
 
         const controller: IGameController = {
           restart: () => handleRestartRef.current(),
+          returnToModes: () => handleBackToModeSelectRef.current(),
           pause: () => scene.pauseGame(),
           resume: () => scene.resumeGame(),
           destroy: () => {
@@ -279,7 +283,7 @@ export default function KnifeThrowerGame({
   }, [inModeSelection, selectedMode, difficulty]);
 
   return (
-    <div className="relative w-full h-full flex flex-col items-center justify-center select-none overflow-hidden bg-[#f7f6f2] p-3 sm:p-4">
+    <div className="relative w-full h-full flex flex-col items-center justify-center select-none overflow-hidden bg-[#f7f6f2] p-0.5 sm:p-2">
       {/* 1. Mode Selection Screen */}
       {inModeSelection && (
         <GameModeSelector
@@ -296,15 +300,14 @@ export default function KnifeThrowerGame({
         />
       )}
 
-      {/* 2. Active Game HUD & Canvas Frame */}
+      {/* 2. Active Game HUD & Pixel-Exact Canvas Stage */}
       {!inModeSelection && (
-        <div
-          className="ttt-board-frame relative flex flex-col items-center justify-center rounded-2xl overflow-hidden border border-[#e6e3dc] bg-[#faf9f6]"
-          style={{
-            width:
-              "min(calc(100% - 0.5rem), calc((100dvh - 4.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * 360 / 580), 420px)",
-            aspectRatio: "360 / 580",
-            maxHeight: "100%",
+        <AspectRatioStage
+          aspectRatio={GAME_WIDTH / GAME_HEIGHT}
+          frameClassName="ttt-board-frame rounded-2xl overflow-hidden bg-[#faf9f6]"
+          borderOverlayClassName="border border-[#e6e3dc]"
+          onStageResize={() => {
+            phaserGameRef.current?.scale.refresh();
           }}
         >
           {/* Top Player HUD (Blue / Top) */}
@@ -423,7 +426,7 @@ export default function KnifeThrowerGame({
               playAgainText="Play Again"
             />
           )}
-        </div>
+        </AspectRatioStage>
       )}
     </div>
   );

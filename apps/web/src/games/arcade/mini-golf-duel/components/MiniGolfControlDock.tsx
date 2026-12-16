@@ -197,12 +197,12 @@ export function MiniGolfControlDock({
 
   return (
     <div
-      className="w-full h-[80px] shrink-0 bg-[#ffffff] border border-[#e6e3dc] rounded-2xl shadow-sm px-2.5 sm:px-3 flex items-center justify-between gap-2 select-none"
+      className="w-full max-w-[460px] h-[60px] sm:h-[64px] shrink-0 bg-[#ffffff] border border-[#e6e3dc] rounded-xl shadow-xs px-2 sm:px-2.5 flex items-center justify-between gap-1.5 sm:gap-2 select-none"
       data-testid="mini-golf-control-dock"
     >
       {!canControl || disabled ? (
         <div className="w-full flex items-center justify-center">
-          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#f7f6f2] border border-[#e6e3dc] text-xs font-semibold text-[#6b665f]">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#f7f6f2] border border-[#e6e3dc] text-xs font-semibold text-[#6b665f]">
             <span
               className={`w-2 h-2 rounded-full animate-pulse ${accentDotClass}`}
               aria-hidden="true"
@@ -227,17 +227,14 @@ export function MiniGolfControlDock({
               onClick={handleNudgeClick(-1)}
               onContextMenu={(e) => e.preventDefault()}
               aria-label="Rotate aim counter-clockwise"
-              className={`tactile-btn h-11 w-11 shrink-0 rounded-xl bg-[#f7f6f2] hover:bg-[#efede6] border border-[#e6e3dc] text-[#1c1917] font-bold text-sm flex items-center justify-center touch-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${accentRingClass}`}
+              className={`tactile-btn h-10 w-10 shrink-0 rounded-xl bg-[#f7f6f2] hover:bg-[#efede6] border border-[#e6e3dc] text-[#1c1917] font-bold text-sm flex items-center justify-center touch-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${accentRingClass}`}
             >
               &#9664;
             </TactileSurface>
 
-            <div className="flex-1 min-w-0 flex flex-col items-center justify-center text-center px-1">
-              <span className="text-xs font-semibold text-[#1c1917] truncate leading-tight">
+            <div className="flex-1 min-w-0 flex items-center justify-center text-center px-1">
+              <span className="text-xs font-semibold text-[#1c1917] truncate">
                 Aim on course
-              </span>
-              <span className="text-[10px] font-medium text-[#6b665f] truncate leading-tight mt-0.5">
-                Tap course or hold arrows
               </span>
             </div>
 
@@ -254,7 +251,7 @@ export function MiniGolfControlDock({
               onClick={handleNudgeClick(1)}
               onContextMenu={(e) => e.preventDefault()}
               aria-label="Rotate aim clockwise"
-              className={`tactile-btn h-11 w-11 shrink-0 rounded-xl bg-[#f7f6f2] hover:bg-[#efede6] border border-[#e6e3dc] text-[#1c1917] font-bold text-sm flex items-center justify-center touch-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${accentRingClass}`}
+              className={`tactile-btn h-10 w-10 shrink-0 rounded-xl bg-[#f7f6f2] hover:bg-[#efede6] border border-[#e6e3dc] text-[#1c1917] font-bold text-sm flex items-center justify-center touch-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${accentRingClass}`}
             >
               &#9654;
             </TactileSurface>
@@ -270,7 +267,7 @@ export function MiniGolfControlDock({
               soundManager.play("buttonClick");
               onLockAim();
             }}
-            className={`tactile-btn h-11 px-3.5 sm:px-4 shrink-0 rounded-xl text-white text-xs sm:text-sm font-bold tracking-tight shadow-sm flex items-center justify-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 ${accentBgClass} ${accentRingClass}`}
+            className={`tactile-btn h-10 px-3 sm:px-4 shrink-0 rounded-xl text-white text-xs sm:text-sm font-bold tracking-tight shadow-xs flex items-center justify-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 ${accentBgClass} ${accentRingClass}`}
           >
             <span>Set Power</span>
             <span aria-hidden="true">&rarr;</span>
@@ -288,7 +285,7 @@ export function MiniGolfControlDock({
               onUnlockAim();
             }}
             aria-label="Back to aiming"
-            className={`tactile-btn h-11 px-2.5 sm:px-3 shrink-0 rounded-xl bg-[#f7f6f2] hover:bg-[#efede6] border border-[#e6e3dc] text-[#1c1917] text-xs font-bold flex items-center justify-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${accentRingClass}`}
+            className={`tactile-btn h-10 px-2.5 sm:px-3 shrink-0 rounded-xl bg-[#f7f6f2] hover:bg-[#efede6] border border-[#e6e3dc] text-[#1c1917] text-xs font-bold flex items-center justify-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${accentRingClass}`}
           >
             <span aria-hidden="true">&larr;</span>
             <span>Aim</span>
@@ -296,7 +293,7 @@ export function MiniGolfControlDock({
 
           {/* Interactive Horizontal Power Bar */}
           <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
-            <div className="flex items-center justify-between px-0.5 text-[11px] leading-none">
+            <div className="flex items-center justify-between px-0.5 text-[10px] leading-none">
               <span className="font-semibold text-[#6b665f]">Power</span>
               <span
                 className={`tabular-nums font-extrabold ${
@@ -326,7 +323,7 @@ export function MiniGolfControlDock({
               onPointerUp={handleTrackPointerEnd}
               onPointerCancel={handleTrackPointerEnd}
               onLostPointerCapture={handleTrackPointerEnd}
-              className="relative h-8 w-full rounded-xl bg-[#f1efe9] border border-[#ddd8ce] overflow-hidden touch-none select-none cursor-ew-resize"
+              className="relative h-6 sm:h-7 w-full rounded-lg bg-[#f1efe9] border border-[#ddd8ce] overflow-hidden touch-none select-none cursor-ew-resize"
             >
               {/* Subtle 25%, 50%, 75%, 100% tick marks */}
               <span
@@ -387,7 +384,7 @@ export function MiniGolfControlDock({
               }
               onShoot();
             }}
-            className={`tactile-btn h-11 px-4 sm:px-5 shrink-0 rounded-xl text-white text-xs sm:text-sm font-extrabold tracking-tight shadow-sm flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 ${accentBgClass} ${accentRingClass}`}
+            className={`tactile-btn h-10 px-3.5 sm:px-5 shrink-0 rounded-xl text-white text-xs sm:text-sm font-extrabold tracking-tight shadow-xs flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 ${accentBgClass} ${accentRingClass}`}
           >
             Hit!
           </TactileSurface>

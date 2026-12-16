@@ -11,6 +11,7 @@ import { createResultSoundGuard, getResultSound } from "@/games/common/resultSou
 import { observePhaserResize } from "@/games/common/phaserResize";
 import { useOnlinePingPong } from "@/platform/multiplayer/useOnlinePingPong";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
+import { AspectRatioStage } from "@/components/game-host/AspectRatioStage";
 import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 import type { BallSyncPayload, PingPongScore } from "../game/types";
 
@@ -168,8 +169,9 @@ export default function PingPongGame({
     onTurnChange?.(null);
   }, [onLifecycleChange, onTurnChange, online, selectedMode]);
 
-  // Restart match handler
+  // Restart & Modes refs
   const handleRestartRef = useRef<() => void>(() => {});
+  const handleReturnToModesRef = useRef<() => void>(() => {});
 
   const handleRestart = useCallback(() => {
     if (selectedMode === "online") {
@@ -188,6 +190,7 @@ export default function PingPongGame({
 
   useEffect(() => {
     handleRestartRef.current = handleRestart;
+    handleReturnToModesRef.current = handleReturnToModes;
   });
 
   // Online rematch start
@@ -398,6 +401,7 @@ export default function PingPongGame({
 
         const controller: IGameController = {
           restart: () => handleRestartRef.current(),
+          returnToModes: () => handleReturnToModesRef.current(),
           pause: () => scene.pauseGame(),
           resume: () => scene.resumeGame(),
           destroy: () => {
@@ -482,100 +486,80 @@ export default function PingPongGame({
     selectedMode === "online" ? online.winner : gameOverResult?.winner ?? null;
 
   return (
-    <div className="relative w-full h-full flex flex-col items-center justify-between select-none max-w-lg mx-auto p-2 sm:p-3">
-      {/* ─── Scoreboard HUD ─────────────────────────────────────────── */}
-      <header className="w-full flex items-center justify-between bg-white/90 backdrop-blur-md border border-[#e6e3dc] px-3.5 py-2 rounded-2xl shadow-xs mb-2">
-        {/* Blue Side */}
-        <div className="flex items-center gap-2">
-          <div className="w-3.5 h-3.5 rounded-full bg-[#2563eb] shadow-xs" />
-          <div className="flex flex-col">
-            <span className="text-xs font-semibold text-[#1c1917] leading-none">
-              Blue {selectedMode === "vs-bot" ? "(Bot)" : ""}
-            </span>
-            <span className="text-xs font-bold text-[#2563eb] mt-0.5 tabular-nums">
-              Score: {scores.guest}
-            </span>
-          </div>
+    <div className="relative w-full h-full min-h-0 flex flex-col items-center justify-between gap-1 sm:gap-1.5 select-none p-0.5 sm:p-2">
+      {/* ─── Compact Single-Row Score Strip ──────────────────────────── */}
+      <header className="w-full max-w-[460px] h-9 shrink-0 flex items-center justify-between bg-white/90 backdrop-blur-md border border-[#e6e3dc] px-2.5 rounded-xl shadow-2xs gap-2">
+        {/* Blue + Score */}
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="w-2.5 h-2.5 rounded-full bg-[#2563eb] shrink-0" />
+          <span className="text-xs font-semibold text-[#1c1917] truncate">
+            {selectedMode === "vs-bot" ? "Bot" : "Blue"}
+          </span>
+          <span className="text-xs font-black text-[#2563eb] tabular-nums">
+            {scores.guest}
+          </span>
         </div>
 
-        {/* Center Target / Live Rally Escalation Pill */}
-        <div className="flex flex-col items-center">
+        {/* Center Target / Rally Badge */}
+        <div className="flex items-center gap-1.5 shrink-0">
           {rallyCount >= 4 ? (
             <span
               key={rallyCount}
-              className="chain-combo-pop text-[11px] font-black text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full border border-amber-300 tracking-wide shadow-2xs"
+              className="chain-combo-pop text-[10px] font-black text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full border border-amber-300 tracking-wide"
             >
               {rallyCount}× RALLY{rallyCount >= 8 ? "!" : ""}
+            </span>
+          ) : online.isMatchPaused ? (
+            <span className="text-[10px] font-semibold text-amber-700 animate-pulse">
+              DC • {online.disconnectGraceSecondsRemaining}s
             </span>
           ) : (
             <span className="text-[10px] font-bold text-[#78746d] uppercase tracking-wider bg-[#f7f6f2] px-2 py-0.5 rounded-full border border-[#e6e3dc]">
               First to {WINNING_SCORE}
             </span>
           )}
-          {online.isMatchPaused && (
-            <span className="text-[10px] font-semibold text-amber-700 mt-1 animate-pulse">
-              Reconnecting ({online.disconnectGraceSecondsRemaining}s)
-            </span>
-          )}
         </div>
 
-        {/* Orange Side */}
-        <div className="flex items-center gap-2 text-right">
-          <div className="flex flex-col items-end">
-            <span className="text-xs font-semibold text-[#1c1917] leading-none">
-              Orange
+        {/* Orange + Score + Modes Chip */}
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-black text-[#e0530a] tabular-nums">
+              {scores.host}
             </span>
-            <span className="text-xs font-bold text-[#e0530a] mt-0.5 tabular-nums">
-              Score: {scores.host}
-            </span>
+            <span className="text-xs font-semibold text-[#1c1917]">Orange</span>
+            <span className="w-2.5 h-2.5 rounded-full bg-[#e0530a] shrink-0" />
           </div>
-          <div className="w-3.5 h-3.5 rounded-full bg-[#e0530a] shadow-xs" />
+          <TactileSurface
+            as="button"
+            type="button"
+            onClick={() => {
+              soundManager.play("buttonClick");
+              handleReturnToModes();
+            }}
+            className="px-2 py-0.5 rounded-lg bg-[#f7f6f2] hover:bg-[#eeece6] border border-[#e6e3dc] text-[11px] font-semibold text-[#1c1917] cursor-pointer"
+            aria-label="Change Mode"
+          >
+            Modes
+          </TactileSurface>
         </div>
       </header>
 
-      {/* ─── Phaser Game Canvas Container ───────────────────────────── */}
-      <main className="w-full flex-1 min-h-0 flex items-center justify-center p-1">
+      {/* ─── Pixel-Exact Phaser Game Stage (Zero Pillarboxes) ─────────── */}
+      <AspectRatioStage
+        aspectRatio={GAME_WIDTH / GAME_HEIGHT}
+        frameClassName="ttt-board-frame rounded-2xl overflow-hidden bg-[#f4d07b]"
+        borderOverlayClassName="border border-[#e6e3dc]"
+        onStageResize={() => {
+          phaserGameRef.current?.scale.refresh();
+        }}
+      >
         <div
           ref={containerRef}
-          className="ttt-board-frame w-full h-full flex items-center justify-center rounded-2xl overflow-hidden border border-[#e6e3dc] bg-[#f4d07b]"
-          style={{ aspectRatio: `${GAME_WIDTH}/${GAME_HEIGHT}`, maxHeight: "82dvh" }}
+          className="w-full h-full touch-none"
+          tabIndex={0}
+          aria-label="Ping Pong Game Arena"
         />
-      </main>
-
-      {/* ─── Footer Controls ────────────────────────────────────────── */}
-      <footer className="w-full flex items-center justify-between text-xs text-[#6b665f] mt-2 px-2">
-        <TactileSurface
-          as="button"
-          type="button"
-          onClick={() => {
-            soundManager.play("buttonClick");
-            handleReturnToModes();
-          }}
-          className="tactile-btn px-3 py-1.5 rounded-xl bg-white/90 hover:bg-white text-[#1c1917] font-medium border border-[#e6e3dc] cursor-pointer"
-        >
-          <span className="relative z-10">Modes</span>
-        </TactileSurface>
-
-        <span className="text-[11px] font-medium">
-          {selectedMode === "1v1"
-            ? "Split Touch 1v1"
-            : selectedMode === "vs-bot"
-            ? `Bot (${botDifficulty})`
-            : `Online (${online.myRole ?? "Spectating"})`}
-        </span>
-
-        <TactileSurface
-          as="button"
-          type="button"
-          onClick={() => {
-            soundManager.play("buttonClick");
-            handleRestart();
-          }}
-          className="tactile-btn px-3 py-1.5 rounded-xl bg-white/90 hover:bg-white text-[#1c1917] font-medium border border-[#e6e3dc] cursor-pointer"
-        >
-          <span className="relative z-10">{selectedMode === "online" ? "Rematch" : "Reset"}</span>
-        </TactileSurface>
-      </footer>
+      </AspectRatioStage>
 
       {/* ─── Result Popup ───────────────────────────────────────────── */}
       {showResultPopup && !isPopupDismissed && (

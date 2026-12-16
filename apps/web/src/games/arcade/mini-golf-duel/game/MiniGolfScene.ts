@@ -279,6 +279,7 @@ export class MiniGolfScene extends Phaser.Scene {
 
     this.renderCourseStatic();
     this.callbacks.onHoleChange?.(this.currentHoleIndex);
+    this.callbacks.onHoleStrokesChange?.({ orange: 0, blue: 0 });
   }
 
   private renderCourseStatic(): void {
@@ -954,6 +955,10 @@ export class MiniGolfScene extends Phaser.Scene {
       }
 
       this.callbacks.onScoreUpdate?.(this.holeScores);
+      this.callbacks.onHoleStrokesChange?.({
+        orange: this.holeState.orange.strokes,
+        blue: this.holeState.blue.strokes,
+      });
 
       const otherPlayer: MiniGolfPlayer = player === "orange" ? "blue" : "orange";
       const otherHole = this.holeState[otherPlayer];
@@ -964,6 +969,10 @@ export class MiniGolfScene extends Phaser.Scene {
         this.holeScores.orange.push(this.holeState.orange.strokes);
         this.holeScores.blue.push(this.holeState.blue.strokes);
         this.callbacks.onScoreUpdate?.(this.holeScores);
+      this.callbacks.onHoleStrokesChange?.({
+        orange: this.holeState.orange.strokes,
+        blue: this.holeState.blue.strokes,
+      });
 
         if (this.currentHoleIndex < COURSES.length - 1) {
           // Transition to next hole

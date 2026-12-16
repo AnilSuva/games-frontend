@@ -10,9 +10,9 @@ import { haptics } from "@/platform/haptics/haptics";
 import { createResultSoundGuard, getResultSound } from "@/games/common/resultSound";
 import { observePhaserResize } from "@/games/common/phaserResize";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
+import { AspectRatioStage } from "@/components/game-host/AspectRatioStage";
 import { useOnlineMiniGolf } from "@/platform/multiplayer/useOnlineMiniGolf";
-import { GAME_HEIGHT, GAME_WIDTH, MAX_STROKES_PER_HOLE, TOTAL_HOLES } from "../config/constants";
-import { COURSES } from "../game/courses";
+import { GAME_HEIGHT, GAME_WIDTH, TOTAL_HOLES } from "../config/constants";
 import {
   type AimStep,
   DEFAULT_POWER_RATIO,
@@ -99,7 +99,7 @@ export default function MiniGolfGame({
   const [localCurrentHole, setLocalCurrentHole] = useState<number>(0);
   const [localCurrentTurn, setLocalCurrentTurn] = useState<MiniGolfPlayer | null>("orange");
   const [localScores, setLocalScores] = useState<MiniGolfScoreCard>({ orange: [], blue: [] });
-  const [localLiveStrokes] = useState<{ orange: number; blue: number }>({
+  const [localLiveStrokes, setLocalLiveStrokes] = useState<{ orange: number; blue: number }>({
     orange: 0,
     blue: 0,
   });
@@ -192,6 +192,31 @@ export default function MiniGolfGame({
     []
   );
 
+  const handleReturnToModes = useCallback(() => {
+    haptics.tap();
+    if (selectedMode === "online") {
+      onlineRef.current.leaveRoom();
+    }
+    setIsShotInProgress(false);
+    setSubmittedOnlineShot(null);
+    setIsPaused(false);
+    setLocalLiveStrokes({ orange: 0, blue: 0 });
+    aimStepRef.current = "aiming";
+    powerRatioRef.current = DEFAULT_POWER_RATIO;
+    setAimStep("aiming");
+    setPowerRatio(DEFAULT_POWER_RATIO);
+    setInModeSelection(true);
+    setLocalGameOverResult(null);
+    setIsPopupDismissed(false);
+    callbacksRef.current.onLifecycleChange?.("pre-game");
+    callbacksRef.current.onTurnChange?.(null);
+  }, [selectedMode]);
+
+  const handleReturnToModesRef = useRef(handleReturnToModes);
+  useEffect(() => {
+    handleReturnToModesRef.current = handleReturnToModes;
+  }, [handleReturnToModes]);
+
   // Instantiate Phaser when entering gameplay
   useEffect(() => {
     if (inModeSelection) return;
@@ -248,6 +273,10 @@ export default function MiniGolfGame({
               setLocalScores({ ...newScores });
               const currentTotal = newScores.orange.reduce((a, b) => a + b, 0);
               callbacksRef.current.onScoreUpdate?.(currentTotal);
+            },
+            onHoleStrokesChange: (strokes: { orange: number; blue: number }) => {
+              if (!isMounted) return;
+              setLocalLiveStrokes({ ...strokes });
             },
             onTurnChange: (player: MiniGolfPlayer | null) => {
               if (!isMounted) return;
@@ -356,10 +385,12 @@ export default function MiniGolfGame({
             } else {
               scene.restartMatch();
               setLocalScores({ orange: [], blue: [] });
+              setLocalLiveStrokes({ orange: 0, blue: 0 });
               setLocalGameOverResult(null);
               setIsPopupDismissed(false);
             }
           },
+          returnToModes: () => handleReturnToModesRef.current(),
         });
 
         callbacksRef.current.onLifecycleChange?.("playing");
@@ -717,25 +748,16 @@ export default function MiniGolfGame({
     unlockCurrentAim,
   ]);
 
-  const currentCourse = COURSES[currentHole] || COURSES[0];
-  const orangeTotalStrokes = scores.orange.reduce((a, b) => a + b, 0);
-  const blueTotalStrokes = scores.blue.reduce((a, b) => a + b, 0);
-  const totalPar = COURSES.reduce((sum, c) => sum + c.par, 0);
-
-  // Helper function to format score relative to par
-  const formatHoleScore = (score: number | undefined, par: number) => {
-    if (score === undefined) return "-";
-    const diff = score - par;
-    let colorClass = "text-stone-300";
-    if (diff < 0) colorClass = "text-emerald-400 font-bold"; // Birdie or better
-    else if (diff === 0) colorClass = "text-stone-100 font-semibold"; // Par
-    else if (diff === 1) colorClass = "text-amber-400"; // Bogey
-    else colorClass = "text-rose-400 font-bold"; // Double Bogey+
-    return <span className={colorClass}>{score}</span>;
-  };
+  const completedHoleCount = scores.orange.length;
+  const orangeTotalStrokes =
+    scores.orange.reduce((a, b) => a + b, 0) +
+    (completedHoleCount > currentHole ? 0 : liveStrokes.orange);
+  const blueTotalStrokes =
+    scores.blue.reduce((a, b) => a + b, 0) +
+    (completedHoleCount > currentHole ? 0 : liveStrokes.blue);
 
   return (
-    <div className="relative flex flex-col items-center justify-between w-full h-full min-h-0 overflow-hidden bg-transparent select-none p-2 sm:p-4">
+    <div className="relative flex flex-col items-center justify-between w-full h-full min-h-0 overflow-hidden bg-transparent select-none p-0.5 sm:p-2">
       {/* 1. Mode Selection Overlay */}
       {inModeSelection && (
         <div className="absolute inset-0 z-50 flex items-center justify-center p-4 bg-[#f7f6f2]">
@@ -779,87 +801,76 @@ export default function MiniGolfGame({
 
       {/* 3. Live Active Game Stage */}
       {!inModeSelection && (
-        <div className="relative flex flex-col items-center justify-between w-full h-full max-w-[420px] mx-auto min-h-0 gap-1.5 sm:gap-2">
-          {/* Top Tournament Header HUD */}
-          <div className="w-full shrink-0 flex items-center justify-between px-3 py-1.5 sm:py-2 bg-[#27272a]/95 border border-[#3f3f46] rounded-xl shadow-lg text-xs text-stone-200 backdrop-blur-xs">
-            {/* Course Name & Par Info */}
-            <div className="flex flex-col min-w-0">
-              <span className="font-bold text-white text-sm tracking-tight flex items-center gap-1.5 truncate">
-                <span className="text-emerald-400">⛳ Hole {currentHole + 1}/{TOTAL_HOLES}</span>
-                <span className="text-stone-400 font-normal">&bull;</span>
-                <span className="truncate">{currentCourse.name}</span>
-              </span>
-              <span className="text-[11px] text-stone-400 mt-0.5">
-                Par {currentCourse.par} &bull; Stroke Cap: {MAX_STROKES_PER_HOLE}
-              </span>
-            </div>
+        <div className="relative flex flex-col items-center justify-between w-full h-full min-h-0 gap-1 sm:gap-1.5">
+          {/* Ultra-Clean Single-Row Score Strip */}
+          <div className="w-full max-w-[460px] h-9 shrink-0 flex items-center justify-between px-2.5 bg-[#27272a]/95 border border-[#3f3f46] rounded-xl shadow-sm text-xs text-stone-200 backdrop-blur-xs">
+            <span className="font-bold text-white tracking-tight whitespace-nowrap">
+              Hole {currentHole + 1}/{TOTAL_HOLES}
+            </span>
 
-            {/* Turn Status Badge & Quick Mode Switcher */}
-            <div className="flex items-center gap-1.5 shrink-0">
-              {currentTurn && (
-                <div
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold tracking-wide shadow-sm transition-all ${
-                    currentTurn === "orange"
-                      ? "bg-[#e0530a]/25 border border-[#e0530a] text-[#ff8c42]"
-                      : "bg-[#2563eb]/25 border border-[#2563eb] text-[#93c5fd]"
-                  }`}
-                >
-                  <span
-                    className={`w-2 h-2 rounded-full animate-pulse shadow-sm ${
-                      currentTurn === "orange" ? "bg-[#e0530a]" : "bg-[#2563eb]"
-                    }`}
-                  />
-                  {selectedMode === "online"
-                    ? currentTurn === online.myPlayerColor
-                      ? "Your Putt"
-                      : "Opponent"
-                    : selectedMode === "vs-bot" && currentTurn === "blue"
-                    ? "Bot..."
-                    : `${currentTurn === "orange" ? "Orange" : "Blue"} Putt`}
-                </div>
-              )}
-
-              <TactileSurface
-                as="button"
-                type="button"
-                onClick={() => {
-                  haptics.tap();
-                  if (selectedMode === "online") {
-                    online.leaveRoom();
-                  }
-                  setIsShotInProgress(false);
-                  setSubmittedOnlineShot(null);
-                  setIsPaused(false);
-                  aimStepRef.current = "aiming";
-                  powerRatioRef.current = DEFAULT_POWER_RATIO;
-                  setAimStep("aiming");
-                  setPowerRatio(DEFAULT_POWER_RATIO);
-                  setInModeSelection(true);
-                  setLocalGameOverResult(null);
-                  setIsPopupDismissed(false);
-                }}
-                className="px-2 py-1 rounded-lg bg-stone-700/80 hover:bg-stone-600 border border-stone-500/60 text-[10px] font-semibold text-stone-200 cursor-pointer"
-                aria-label="Change Mode"
+            <div className="flex items-center gap-2 shrink-0">
+              <div
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition-colors ${
+                  currentTurn === "orange"
+                    ? "bg-[#e0530a]/25 border-[#e0530a] text-white"
+                    : "bg-stone-800/70 border-stone-700 text-stone-300"
+                }`}
+                aria-label={`Orange strokes: ${orangeTotalStrokes}`}
               >
-                Modes
-              </TactileSurface>
+                <span className="w-2.5 h-2.5 rounded-full bg-[#e0530a] shrink-0" />
+                <span className="tabular-nums font-bold leading-none">{orangeTotalStrokes}</span>
+              </div>
+
+              <div
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition-colors ${
+                  currentTurn === "blue"
+                    ? "bg-[#2563eb]/25 border-[#2563eb] text-white"
+                    : "bg-stone-800/70 border-stone-700 text-stone-300"
+                }`}
+                aria-label={`Blue strokes: ${blueTotalStrokes}`}
+              >
+                <span className="w-2.5 h-2.5 rounded-full bg-[#2563eb] shrink-0" />
+                <span className="tabular-nums font-bold leading-none">{blueTotalStrokes}</span>
+              </div>
             </div>
+
+            <TactileSurface
+              as="button"
+              type="button"
+              onClick={() => {
+                soundManager.play("buttonClick");
+                handleReturnToModes();
+              }}
+              className="px-2 py-1 rounded-lg bg-stone-700/80 hover:bg-stone-600 border border-stone-500/60 text-[11px] font-semibold text-stone-200 cursor-pointer shrink-0"
+              aria-label="Change Mode"
+            >
+              Modes
+            </TactileSurface>
           </div>
 
           {/* Disconnect Grace Timer Banner */}
           {selectedMode === "online" && online.isMatchPaused && (
-            <div className="w-full shrink-0 px-3 py-1.5 bg-rose-500/20 border border-rose-500 rounded-lg text-xs font-semibold text-rose-300 flex items-center justify-between animate-pulse">
+            <div className="w-full max-w-[460px] shrink-0 px-3 py-1 bg-rose-500/20 border border-rose-500 rounded-lg text-[11px] font-semibold text-rose-300 flex items-center justify-between animate-pulse">
               <span>Opponent reconnecting...</span>
               <span>Forfeit in {online.remainingGraceSeconds}s</span>
             </div>
           )}
 
-          {/* Phaser Canvas Container */}
-          <div
-            ref={containerRef}
-            className="relative flex-1 min-h-0 w-full rounded-2xl overflow-hidden shadow-2xl border-2 border-[#3f3f46] bg-[#1c1917] touch-none"
-            style={{ touchAction: "none" }}
-          />
+          {/* Pixel-Exact Fitted Course Stage (Zero Pillarboxes) */}
+          <AspectRatioStage
+            aspectRatio={GAME_WIDTH / GAME_HEIGHT}
+            frameClassName="rounded-2xl overflow-hidden bg-[#1c1917] shadow-xl"
+            borderOverlayClassName="border border-[#3f3f46]"
+            onStageResize={() => {
+              phaserGameRef.current?.scale.refresh();
+            }}
+          >
+            <div
+              ref={containerRef}
+              className="w-full h-full touch-none"
+              style={{ touchAction: "none" }}
+            />
+          </AspectRatioStage>
 
           {/* Two-Step Control Dock (Fixed height -> zero canvas resize jitter) */}
           <MiniGolfControlDock
@@ -875,90 +886,6 @@ export default function MiniGolfGame({
             onPowerChange={updatePowerState}
             onShoot={fireCurrentShot}
           />
-
-          {/* Compact Tournament Scorecard Panel */}
-          <div className="w-full shrink-0 px-3 py-1.5 bg-[#27272a] border border-[#3f3f46] rounded-xl shadow-lg text-[11px]">
-            <div className="grid grid-cols-6 text-center text-[11px] font-semibold text-stone-400 pb-1.5 border-b border-[#3f3f46]">
-              <span className="text-left pl-1">Player</span>
-              <span>H1 (P{COURSES[0].par})</span>
-              <span>H2 (P{COURSES[1].par})</span>
-              <span>H3 (P{COURSES[2].par})</span>
-              <span className="text-amber-400">Tot</span>
-              <span className="text-stone-300">+/-</span>
-            </div>
-
-            {/* Orange Score Row */}
-            <div className="grid grid-cols-6 text-center py-1 items-center font-medium">
-              <span className="flex items-center gap-1.5 font-bold text-[#e0530a] text-left pl-1">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#e0530a] shadow-xs" />
-                Orange
-              </span>
-              <span>
-                {formatHoleScore(
-                  scores.orange[0] ?? (currentHole === 0 ? liveStrokes.orange : undefined),
-                  COURSES[0].par
-                )}
-              </span>
-              <span>
-                {formatHoleScore(
-                  scores.orange[1] ?? (currentHole === 1 ? liveStrokes.orange : undefined),
-                  COURSES[1].par
-                )}
-              </span>
-              <span>
-                {formatHoleScore(
-                  scores.orange[2] ?? (currentHole === 2 ? liveStrokes.orange : undefined),
-                  COURSES[2].par
-                )}
-              </span>
-              <span className="font-bold text-white text-sm">{orangeTotalStrokes}</span>
-              <span className="text-[11px] font-semibold text-stone-300">
-                {orangeTotalStrokes > 0
-                  ? orangeTotalStrokes - totalPar === 0
-                    ? "E"
-                    : orangeTotalStrokes - totalPar > 0
-                    ? `+${orangeTotalStrokes - totalPar}`
-                    : `${orangeTotalStrokes - totalPar}`
-                  : "-"}
-              </span>
-            </div>
-
-            {/* Blue Score Row */}
-            <div className="grid grid-cols-6 text-center py-1 items-center font-medium border-t border-[#3f3f46]/60">
-              <span className="flex items-center gap-1.5 font-bold text-[#2563eb] text-left pl-1">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#2563eb] shadow-xs" />
-                Blue
-              </span>
-              <span>
-                {formatHoleScore(
-                  scores.blue[0] ?? (currentHole === 0 ? liveStrokes.blue : undefined),
-                  COURSES[0].par
-                )}
-              </span>
-              <span>
-                {formatHoleScore(
-                  scores.blue[1] ?? (currentHole === 1 ? liveStrokes.blue : undefined),
-                  COURSES[1].par
-                )}
-              </span>
-              <span>
-                {formatHoleScore(
-                  scores.blue[2] ?? (currentHole === 2 ? liveStrokes.blue : undefined),
-                  COURSES[2].par
-                )}
-              </span>
-              <span className="font-bold text-white text-sm">{blueTotalStrokes}</span>
-              <span className="text-[11px] font-semibold text-stone-300">
-                {blueTotalStrokes > 0
-                  ? blueTotalStrokes - totalPar === 0
-                    ? "E"
-                    : blueTotalStrokes - totalPar > 0
-                    ? `+${blueTotalStrokes - totalPar}`
-                    : `${blueTotalStrokes - totalPar}`
-                  : "-"}
-              </span>
-            </div>
-          </div>
         </div>
       )}
 

@@ -62,7 +62,7 @@ export function GameHUD({
 
   return (
     <header
-      className="active-game-header relative z-20 flex h-14 shrink-0 items-center justify-between border-b bg-white/80 backdrop-blur-md px-3 sm:px-5 transition-colors duration-500"
+      className="active-game-header relative z-20 flex h-11 sm:h-12 shrink-0 items-center justify-between border-b bg-white/80 backdrop-blur-md px-2.5 sm:px-4 transition-colors duration-500"
       style={{ borderBottomColor: getBorderTint(turnTheme) }}
       role="banner"
     >
@@ -79,19 +79,19 @@ export function GameHUD({
         />
       ))}
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5">
         <Link
           href="/"
           onPointerDown={backRipple.spawnRipple}
           onClick={handleBackToCatalog}
-          className="tactile-btn relative overflow-hidden grid h-10 w-10 place-items-center rounded-xl border border-[#e6e3dc]/80 bg-white/75 text-[#6b665f] hover:text-[#1c1917] hover:bg-white"
+          className="tactile-btn relative overflow-hidden grid h-9 w-9 place-items-center rounded-xl border border-[#e6e3dc]/80 bg-white/75 text-[#6b665f] hover:text-[#1c1917] hover:bg-white"
           aria-label="Back to games"
         >
           <TapRippleLayer
             ripples={backRipple.ripples}
             onRemove={backRipple.removeRipple}
           />
-          <svg className="h-5 w-5 relative z-10" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <svg className="h-4.5 w-4.5 relative z-10" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
           </svg>
         </Link>
@@ -99,7 +99,7 @@ export function GameHUD({
           href="/"
           onPointerDown={homeRipple.spawnRipple}
           onClick={handleBackToCatalog}
-          className="relative overflow-hidden flex items-center gap-2 rounded-xl px-2 py-1.5 font-semibold tracking-tight text-[#1c1917] hover:bg-black/5 transition-colors"
+          className="relative overflow-hidden flex h-9 items-center gap-1.5 rounded-xl px-1.5 py-1 text-sm font-semibold tracking-tight text-[#1c1917] hover:bg-black/5 transition-colors"
           aria-label="OmniPlay home"
         >
           <TapRippleLayer
@@ -107,14 +107,14 @@ export function GameHUD({
             onRemove={homeRipple.removeRipple}
           />
           <span className="flex gap-1 relative z-10">
-            <i className="h-2.5 w-2.5 rounded-full bg-[#e0530a]" />
-            <i className="h-2.5 w-2.5 rounded-full bg-[#2563eb]" />
+            <i className="h-2 w-2 rounded-full bg-[#e0530a]" />
+            <i className="h-2 w-2 rounded-full bg-[#2563eb]" />
           </span>
           <span className="relative z-10">OmniPlay</span>
         </Link>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5 sm:gap-2">
         {canReset && onRestart && (
           <TactileSurface
             as="button"
@@ -123,7 +123,7 @@ export function GameHUD({
               soundManager.play("buttonClick");
               onRestart();
             }}
-            className="tactile-btn min-h-10 rounded-xl border border-[#e6e3dc] bg-white/85 px-3.5 py-2 text-xs font-semibold text-[#1c1917] hover:bg-white active:bg-[#f0eee9]"
+            className="tactile-btn h-9 rounded-xl border border-[#e6e3dc] bg-white/85 px-2.5 sm:px-3 text-xs font-semibold text-[#1c1917] hover:bg-white active:bg-[#f0eee9] flex items-center justify-center"
             aria-label="Reset game"
           >
             Reset
@@ -137,7 +137,7 @@ export function GameHUD({
               soundManager.play("buttonClick");
               onPause();
             }}
-            className="tactile-btn min-h-10 rounded-xl border border-[#e6e3dc] bg-white/85 px-3.5 py-2 text-xs font-semibold text-[#1c1917] hover:bg-white active:bg-[#f0eee9]"
+            className="tactile-btn h-9 rounded-xl border border-[#e6e3dc] bg-white/85 px-2.5 sm:px-3 text-xs font-semibold text-[#1c1917] hover:bg-white active:bg-[#f0eee9] flex items-center justify-center"
             aria-label="Pause game"
           >
             Pause
@@ -151,7 +151,7 @@ export function GameHUD({
               soundManager.play("buttonClick");
               void toggle();
             }}
-            className="tactile-btn grid h-10 w-10 place-items-center rounded-xl border border-[#e6e3dc] bg-white/85 text-[#1c1917] hover:bg-white active:bg-[#f0eee9]"
+            className="tactile-btn grid h-9 w-9 place-items-center rounded-xl border border-[#e6e3dc] bg-white/85 text-[#1c1917] hover:bg-white active:bg-[#f0eee9]"
             aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
             aria-pressed={isFullscreen}
             title={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}

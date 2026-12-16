@@ -56,6 +56,7 @@ export function GameContainer({ game }: GameContainerProps) {
 
   const [isPaused, setIsPaused] = useState(false);
   const [lifecycle, setLifecycle] = useState<GameLifecycle>("pre-game");
+  const [canChangeMode, setCanChangeMode] = useState(false);
   const [selectedMode] = useState<GameMode>(
     game.supportedModes[0] || "local-2p"
   );
@@ -80,12 +81,18 @@ export function GameContainer({ game }: GameContainerProps) {
     controllerRef.current?.restart();
   }, []);
 
+  const handleChangeMode = useCallback(() => {
+    setIsPaused(false);
+    controllerRef.current?.returnToModes?.();
+  }, []);
+
   const handleGameOver = useCallback(() => {
     // Game cartridges handle their integrated end-of-game display directly
   }, []);
 
   const handleReady = useCallback((controller: IGameController) => {
     controllerRef.current = controller;
+    setCanChangeMode(Boolean(controller.returnToModes));
   }, []);
 
   const handleLifecycleChange = useCallback((newLifecycle: GameLifecycle) => {
@@ -146,7 +153,7 @@ export function GameContainer({ game }: GameContainerProps) {
       />
 
       {/* Active Game Cartridge Frame */}
-      <div className="active-game-stage relative z-10 flex min-h-0 flex-1 items-center justify-center overflow-hidden">
+      <div className="active-game-stage relative z-10 flex min-h-0 flex-1 items-center justify-center overflow-hidden px-1.5 py-1 sm:px-4 sm:py-2">
         <GameHost
           gameId={game.id}
           mode={selectedMode}
@@ -162,6 +169,7 @@ export function GameContainer({ game }: GameContainerProps) {
         isOpen={isPaused}
         onResume={handleResume}
         onRestart={handleRestart}
+        onChangeMode={canChangeMode ? handleChangeMode : undefined}
       />
     </div>
   );

@@ -136,7 +136,7 @@ export function DotsAndBoxesBoard({
 
   return (
     <div
-      className={`dab-board-frame ttt-board-frame relative aspect-square mx-auto select-none touch-manipulation rounded-2xl sm:rounded-3xl bg-[#18181c] border border-[#2c2c34] overflow-hidden ${boardKickClass}`}
+      className={`dab-board-frame ttt-board-frame relative w-full h-full mx-auto select-none touch-none rounded-2xl sm:rounded-3xl bg-[#18181c] border border-[#2c2c34] overflow-hidden ${boardKickClass}`}
       style={boardKickStyle}
     >
       <svg

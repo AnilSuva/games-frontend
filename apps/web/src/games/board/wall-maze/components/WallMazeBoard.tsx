@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { AspectRatioStage } from "@/components/game-host/AspectRatioStage";
 import { GRID_SIZE, WALL_GRID_SIZE } from "../logic/rules";
 import type {
   Player,
@@ -115,6 +116,7 @@ export function WallMazeBoard({
   onToggleOrientation,
 }: WallMazeBoardProps) {
   const boardInnerRef = useRef<HTMLDivElement | null>(null);
+  const [boardWidth, setBoardWidth] = useState(0);
   const {
     triggerWave,
     clearShockwave,
@@ -364,16 +366,19 @@ export function WallMazeBoard({
   const isBlueGoalMine = localPlayerSeat === "O";
 
   return (
-    <div className="w-full flex flex-col items-center select-none touch-none">
+    <div className="w-full flex-1 min-h-0 flex flex-col items-center justify-center select-none touch-none">
       {/* Top Goal Strip — Orange Target (Row 0) */}
-      <div className="w-full flex items-center justify-center gap-1.5 pb-1">
+      <div
+        className="w-full shrink-0 flex items-center justify-center gap-1.5 pb-1"
+        style={boardWidth > 0 ? { width: boardWidth } : undefined}
+      >
         <div
           className={`flex-1 rounded-full transition-all ${
             winner === "X"
-              ? "h-2.5 bg-gradient-to-r from-[#e0530a]/60 via-[#fb923c] to-[#e0530a]/60 animate-pulse"
+              ? "h-2 bg-gradient-to-r from-[#e0530a]/60 via-[#fb923c] to-[#e0530a]/60 animate-pulse"
               : isOrangeGoalMine
-              ? "h-2 bg-gradient-to-r from-[#e0530a]/30 via-[#e0530a] to-[#e0530a]/30"
-              : "h-1.5 bg-gradient-to-r from-[#e0530a]/15 via-[#e0530a]/65 to-[#e0530a]/15"
+              ? "h-1.5 bg-gradient-to-r from-[#e0530a]/30 via-[#e0530a] to-[#e0530a]/30"
+              : "h-1 bg-gradient-to-r from-[#e0530a]/15 via-[#e0530a]/65 to-[#e0530a]/15"
           }`}
         />
         <span
@@ -386,25 +391,31 @@ export function WallMazeBoard({
         <div
           className={`flex-1 rounded-full transition-all ${
             winner === "X"
-              ? "h-2.5 bg-gradient-to-r from-[#e0530a]/60 via-[#fb923c] to-[#e0530a]/60 animate-pulse"
+              ? "h-2 bg-gradient-to-r from-[#e0530a]/60 via-[#fb923c] to-[#e0530a]/60 animate-pulse"
               : isOrangeGoalMine
-              ? "h-2 bg-gradient-to-r from-[#e0530a]/30 via-[#e0530a] to-[#e0530a]/30"
-              : "h-1.5 bg-gradient-to-r from-[#e0530a]/15 via-[#e0530a]/65 to-[#e0530a]/15"
+              ? "h-1.5 bg-gradient-to-r from-[#e0530a]/30 via-[#e0530a] to-[#e0530a]/30"
+              : "h-1 bg-gradient-to-r from-[#e0530a]/15 via-[#e0530a]/65 to-[#e0530a]/15"
           }`}
         />
       </div>
 
       {/* Outer Sculpted Board Frame */}
-      <div
-        className={`ttt-board-frame relative w-full aspect-square bg-white/95 rounded-2xl border border-[#e6e3dc] p-2 sm:p-2.5 overflow-hidden ${boardKickClass}`}
-        style={boardKickStyle}
-        onContextMenu={(e) => {
-          if (interactionMode === "wall" && !disabled) {
-            e.preventDefault();
-            onToggleOrientation();
-          }
-        }}
+      <AspectRatioStage
+        aspectRatio={1}
+        maxWidth={520}
+        className="flex-1 min-h-0 w-full"
+        onStageResize={(size) => setBoardWidth(size.width)}
       >
+        <div
+          className={`ttt-board-frame relative w-full h-full bg-white/95 rounded-2xl border border-[#e6e3dc] p-1.5 sm:p-2.5 overflow-hidden ${boardKickClass}`}
+          style={boardKickStyle}
+          onContextMenu={(e) => {
+            if (interactionMode === "wall" && !disabled) {
+              e.preventDefault();
+              onToggleOrientation();
+            }
+          }}
+        >
         {/* Recessed Board Groove Canvas */}
         <div
           ref={boardInnerRef}
@@ -674,17 +685,21 @@ export function WallMazeBoard({
             </div>
           )}
         </div>
-      </div>
+        </div>
+      </AspectRatioStage>
 
       {/* Bottom Goal Strip — Blue Target (Row 8) */}
-      <div className="w-full flex items-center justify-center gap-1.5 pt-1">
+      <div
+        className="w-full shrink-0 flex items-center justify-center gap-1.5 pt-1"
+        style={boardWidth > 0 ? { width: boardWidth } : undefined}
+      >
         <div
           className={`flex-1 rounded-full transition-all ${
             winner === "O"
-              ? "h-2.5 bg-gradient-to-r from-[#2563eb]/60 via-[#60a5fa] to-[#2563eb]/60 animate-pulse"
+              ? "h-2 bg-gradient-to-r from-[#2563eb]/60 via-[#60a5fa] to-[#2563eb]/60 animate-pulse"
               : isBlueGoalMine
-              ? "h-2 bg-gradient-to-r from-[#2563eb]/30 via-[#2563eb] to-[#2563eb]/30"
-              : "h-1.5 bg-gradient-to-r from-[#2563eb]/15 via-[#2563eb]/65 to-[#2563eb]/15"
+              ? "h-1.5 bg-gradient-to-r from-[#2563eb]/30 via-[#2563eb] to-[#2563eb]/30"
+              : "h-1 bg-gradient-to-r from-[#2563eb]/15 via-[#2563eb]/65 to-[#2563eb]/15"
           }`}
         />
         <span
@@ -697,10 +712,10 @@ export function WallMazeBoard({
         <div
           className={`flex-1 rounded-full transition-all ${
             winner === "O"
-              ? "h-2.5 bg-gradient-to-r from-[#2563eb]/60 via-[#60a5fa] to-[#2563eb]/60 animate-pulse"
+              ? "h-2 bg-gradient-to-r from-[#2563eb]/60 via-[#60a5fa] to-[#2563eb]/60 animate-pulse"
               : isBlueGoalMine
-              ? "h-2 bg-gradient-to-r from-[#2563eb]/30 via-[#2563eb] to-[#2563eb]/30"
-              : "h-1.5 bg-gradient-to-r from-[#2563eb]/15 via-[#2563eb]/65 to-[#2563eb]/15"
+              ? "h-1.5 bg-gradient-to-r from-[#2563eb]/30 via-[#2563eb] to-[#2563eb]/30"
+              : "h-1 bg-gradient-to-r from-[#2563eb]/15 via-[#2563eb]/65 to-[#2563eb]/15"
           }`}
         />
       </div>

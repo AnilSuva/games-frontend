@@ -102,7 +102,13 @@ body:has(.spin-wheel-page) > main {
 
 .active-game-header {
   padding-top: env(safe-area-inset-top);
-  height: calc(3.5rem + env(safe-area-inset-top));
+  height: calc(2.75rem + env(safe-area-inset-top));
+}
+
+@media (min-width: 640px) {
+  .active-game-header {
+    height: calc(3rem + env(safe-area-inset-top));
+  }
 }
 
 .active-game-stage > :not(.flex.flex-col.items-center),
@@ -137,69 +143,6 @@ body:has(.spin-wheel-page) > main {
   50% {
     transform: translate3d(0, 0, 0) scale(1.08);
   }
-}
-
-/* Scale the games from the space the stage actually has. Board proportions stay fixed. */
-.active-board-square {
-  width: min(88vw, 68dvh, 960px);
-  max-width: 100%;
-  flex: 0 1 auto;
-}
-
-.active-board-connect {
-  width: min(92vw, 79.33dvh, 1400px);
-  max-width: 100%;
-  aspect-ratio: 7 / 6;
-  flex: 0 1 auto;
-}
-
-.active-board-brick {
-  width: min(96vw, 790px, 50.9dvh);
-  max-width: 100%;
-  flex: 0 1 auto;
-}
-
-@media (max-height: 520px) {
-  .active-board-square { width: min(72vw, 68dvh, 960px); }
-  .ttt-game-root .active-board-square { width: min(72vw, 60dvh, 960px); }
-  .cf-game-root .active-board-connect { width: min(88vw, calc((100dvh - 156px) * 7 / 6), 540px); }
-  .ck-game-root .ck-board-frame { width: min(78vw, calc(100dvh - 170px), 440px); }
-  .dab-game-root .dab-board-frame { width: min(78vw, calc(100dvh - 188px), 440px); }
-  .cr-game-root .cr-board-frame { width: min(72vw, calc((100dvh - 148px) * 3 / 4), 400px); }
-  .active-board-connect { width: min(88vw, 79.33dvh, 1400px); }
-  .active-board-brick { width: min(72vw, 790px, 48.4dvh); }
-}
-
-.active-game-stage > .flex.flex-col.items-center:not(.ttt-game-root):not(.cf-game-root):not(.ck-game-root):not(.dab-game-root):not(.cr-game-root):not(.lf-game-root) {
-  width: 100%;
-  max-height: 100%;
-  justify-content: center;
-  gap: 0;
-  padding: 0;
-}
-
-.active-game-stage .min-h-\[32px\]:not(.ttt-action-bar):not(.cf-action-bar):not(.ck-action-bar):not(.dab-action-bar):not(.cr-action-bar) {
-  display: none;
-}
-
-.cf-game-root .active-board-connect {
-  width: min(92vw, calc((100dvh - 188px) * 7 / 6), 540px);
-}
-
-.ck-game-root .ck-board-frame {
-  width: min(92vw, calc(100dvh - 208px), 440px);
-}
-
-.dab-game-root .dab-board-frame {
-  width: min(92vw, calc(100dvh - 236px), 440px);
-}
-
-.cr-game-root .cr-board-frame {
-  width: min(88vw, calc((100dvh - 178px) * 3 / 4), 400px);
-}
-
-.active-game-stage [role="grid"]:not(.ttt-grid) {
-  box-shadow: none;
 }
 
 .spin-wheel-svg {

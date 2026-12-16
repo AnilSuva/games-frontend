@@ -118,6 +118,7 @@ export interface MiniGolfTurnReadyInfo {
 
 export interface MiniGolfCallbacks {
   onScoreUpdate?: (scores: MiniGolfScoreCard) => void;
+  onHoleStrokesChange?: (strokes: { orange: number; blue: number }) => void;
   onTurnChange?: (player: MiniGolfPlayer | null) => void;
   onTurnReady?: (info: MiniGolfTurnReadyInfo) => void;
   onShotMotionChange?: (inProgress: boolean) => void;

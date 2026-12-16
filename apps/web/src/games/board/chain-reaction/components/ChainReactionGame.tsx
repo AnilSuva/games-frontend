@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GameHostProps, IGameController } from "@/games/common/types";
+import { AspectRatioStage } from "@/components/game-host/AspectRatioStage";
 import { GameModeSelector, type GameModeOption } from "@/components/game-ui/GameModeSelector";
 import { GameResultPopup } from "@/components/game-ui/GameResultPopup";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
@@ -34,7 +35,6 @@ import { ChainReactionHeader } from "./ChainReactionHeader";
 import { ChainReactionHowToPlayModal } from "./ChainReactionHowToPlayModal";
 import { useBoardShockwave } from "@/components/game-ui/tactile/useBoardShockwave";
 import { haptics } from "@/platform/haptics/haptics";
-import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 
 interface SessionConfig {
   mode: "1v1" | "vs-bot" | "online";
@@ -696,6 +696,9 @@ export default function ChainReactionGame({
       restart: () => {
         handleRestart();
       },
+      returnToModes: () => {
+        handleReturnToModes();
+      },
       destroy: () => {
         generationRef.current += 1;
         botAbortControllerRef.current?.abort();
@@ -706,7 +709,7 @@ export default function ChainReactionGame({
       },
     };
     onReady?.(controller);
-  }, [onReady, handleRestart, sessionConfig.mode, online]);
+  }, [onReady, handleRestart, handleReturnToModes, sessionConfig.mode, online]);
 
   // Derived counts
   const orbCounts = useMemo(() => countOrbs(displayGrid), [displayGrid]);
@@ -795,119 +798,68 @@ export default function ChainReactionGame({
 
   // 3. Active Game Stage
   return (
-    <div className="cr-game-root relative w-full h-full flex flex-col items-center justify-center p-2.5 sm:p-3 select-none">
-      {/* Online Match Header & Disconnect Status */}
-      {sessionConfig.mode === "online" ? (
-        <div className="w-full max-w-[400px] mx-auto mb-2 flex flex-col gap-1.5">
-          <div className="flex items-center justify-between text-xs text-[#6b665f] px-3 py-1.5 bg-white rounded-xl border border-[#e6e3dc] shadow-xs">
-            <div className="flex items-center gap-1.5 font-medium">
-              <span
-                className={`w-2.5 h-2.5 rounded-full ${
-                  online.myMark === "X" ? "bg-[#e0530a]" : "bg-[#2563eb]"
-                }`}
-              />
-              <span>You: {online.myMark === "X" ? "Orange (X)" : "Blue (O)"}</span>
-            </div>
-
-            <div>
-              {online.isMatchPaused ? (
-                <span className="text-[#e0530a] font-medium animate-pulse">
-                  Opponent Reconnecting...
-                </span>
-              ) : (
-                <span className="font-semibold text-[#1c1917]">
-                  {online.isMyTurn ? "Your Turn" : "Opponent's Turn"}
-                </span>
-              )}
-            </div>
-          </div>
-
-          {online.disconnectGraceSecondsRemaining !== null && !isOnlineGameOver && (
-            <div className="p-2 bg-[#fff7ed] border border-[#fed7aa] rounded-xl text-center text-xs text-[#c2410c] font-medium animate-pulse">
-              Opponent disconnected • Forfeit in 00:
-              {String(online.disconnectGraceSecondsRemaining).padStart(2, "0")}
-            </div>
-          )}
-        </div>
-      ) : (
+    <div className="cr-game-root relative w-full h-full flex flex-col items-center justify-between px-1.5 py-1 sm:px-4 sm:py-2 gap-1.5 sm:gap-2 select-none overflow-hidden">
+      {/* Compact Header & Optional Reconnect Status */}
+      <div className="w-full max-w-[480px] mx-auto shrink-0 flex flex-col gap-1">
         <ChainReactionHeader
           currentPlayer={currentActivePlayer}
           counts={orbCounts}
           movesPlayed={currentMovesPlayed}
           mode={sessionConfig.mode}
-          humanPlayer="X"
+          humanPlayer={sessionConfig.mode === "online" ? online.myMark ?? "X" : "X"}
+          isOnline={sessionConfig.mode === "online"}
+          isMatchPaused={sessionConfig.mode === "online" ? online.isMatchPaused : false}
+          roomCode={sessionConfig.mode === "online" ? online.room?.roomCode ?? null : null}
+          onChangeMode={handleReturnToModes}
         />
-      )}
 
-      {/* Main 6x8 Board */}
-      <ChainReactionBoard
-        grid={displayGrid}
-        currentPlayer={currentActivePlayer}
-        onCellClick={handleCellClick}
-        disabled={
-          isAnimatingCascade ||
-          isGameOver ||
-          (sessionConfig.mode === "online" &&
-            (!online.isMyTurn || online.isMatchPaused || isPendingOnlineMove))
-        }
-        lastMove={
-          sessionConfig.mode === "online"
-            ? online.gameState?.lastMove ?? null
-            : localState.lastMove
-        }
-        flashingCells={flashingCells}
-        flashingPlayer={flashingPlayer}
-        flyingOrbs={flyingOrbs}
-        humanPlayer={
-          sessionConfig.mode === "vs-bot"
-            ? "X"
-            : sessionConfig.mode === "online"
-            ? online.myMark ?? undefined
-            : undefined
-        }
-        cascadeCombo={cascadeCombo}
-        boardKickClass={boardKickClass}
-        boardKickStyle={boardKickStyle}
-        getCellEffects={getCellEffects}
-      />
-
-      {/* Footer / Room strip */}
-      <div className="cr-action-bar w-full max-w-[400px] mt-2 flex items-center justify-between px-1 min-h-[32px]">
-        <TactileSurface
-          as="button"
-          type="button"
-          onClick={() => {
-            soundManager.play("buttonClick");
-            handleReturnToModes();
-          }}
-          className="text-[11px] text-[#6b665f] sm:hover:text-[#1c1917] cursor-pointer p-1"
-        >
-          <span className="relative z-10">
-            ← {sessionConfig.mode === "online" ? "Leave Room" : "Modes"}
-          </span>
-        </TactileSurface>
-
-        {sessionConfig.mode === "online" && online.room ? (
-          <div className="text-[11px] font-mono text-[#9c978e]">
-            Room:{" "}
-            <strong className="font-bold text-[#1c1917] tracking-wider">
-              {online.room.roomCode}
-            </strong>
-          </div>
-        ) : (
-          <TactileSurface
-            as="button"
-            type="button"
-            onClick={() => {
-              soundManager.play("buttonClick");
-              handleRestart();
-            }}
-            className="tactile-btn px-3 py-1 text-xs font-medium text-[#6b665f] sm:hover:text-[#1c1917] bg-white border border-[#e6e3dc] rounded-lg cursor-pointer"
-          >
-            <span className="relative z-10">Reset</span>
-          </TactileSurface>
-        )}
+        {sessionConfig.mode === "online" &&
+          online.disconnectGraceSecondsRemaining !== null &&
+          !isOnlineGameOver && (
+            <div className="px-3 py-1 bg-[#fff7ed] border border-[#fed7aa] rounded-xl text-center text-[11px] text-[#c2410c] font-medium animate-pulse">
+              Opponent disconnected • Forfeit in 00:
+              {String(online.disconnectGraceSecondsRemaining).padStart(2, "0")}
+            </div>
+          )}
       </div>
+
+      {/* Main 6x8 Full-Stage Board */}
+      <AspectRatioStage
+        aspectRatio={COLS / ROWS}
+        maxWidth={480}
+        className="flex-1 min-h-0 w-full"
+      >
+        <ChainReactionBoard
+          grid={displayGrid}
+          currentPlayer={currentActivePlayer}
+          onCellClick={handleCellClick}
+          disabled={
+            isAnimatingCascade ||
+            isGameOver ||
+            (sessionConfig.mode === "online" &&
+              (!online.isMyTurn || online.isMatchPaused || isPendingOnlineMove))
+          }
+          lastMove={
+            sessionConfig.mode === "online"
+              ? online.gameState?.lastMove ?? null
+              : localState.lastMove
+          }
+          flashingCells={flashingCells}
+          flashingPlayer={flashingPlayer}
+          flyingOrbs={flyingOrbs}
+          humanPlayer={
+            sessionConfig.mode === "vs-bot"
+              ? "X"
+              : sessionConfig.mode === "online"
+              ? online.myMark ?? undefined
+              : undefined
+          }
+          cascadeCombo={cascadeCombo}
+          boardKickClass={boardKickClass}
+          boardKickStyle={boardKickStyle}
+          getCellEffects={getCellEffects}
+        />
+      </AspectRatioStage>
 
       {/* Result Popup Overlay */}
       {isGameOver && showResultPopup && !isPopupDismissed && (
