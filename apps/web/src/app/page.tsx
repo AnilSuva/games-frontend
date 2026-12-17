@@ -1,5 +1,12 @@
 import { getAllRegisteredGames } from "@/platform/registry";
 import { CatalogDashboard } from "@/components/catalog/CatalogDashboard";
+import { pageMetadata } from "@/platform/seo";
+
+export const metadata = pageMetadata(
+  "/",
+  "OmniPlay – Free Online Games to Play with Friends",
+  "Play board, card and arcade games in your browser. Invite friends with a room link, share one device or challenge a bot. No sign-up, downloads or ads."
+);
 
 export default function HomePage() {
   const games = getAllRegisteredGames();

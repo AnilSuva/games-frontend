@@ -1,6 +1,8 @@
+import { getAllGames } from "@/platform/registry";
+import { siteOrigin } from "@/platform/seo";
 import { ImageResponse } from "next/og";
 
-export const alt = "OmniPlay — Instant Board, Card & Arcade Games";
+export const alt = "OmniPlay — Free online games to play with friends";
 export const size = {
   width: 1200,
   height: 630,
@@ -9,8 +11,8 @@ export const contentType = "image/png";
 
 const FEATURE_PILLS = [
   "Online Multiplayer",
-  "UNO 2–12P",
-  "Mobile Fullscreen",
+  "Local 2-Player",
+  "No Sign-Up",
   "Zero Ads",
 ] as const;
 
@@ -117,7 +119,7 @@ export default async function Image() {
               color: "#57534e",
             }}
           >
-            games.anilsuva.com
+            {new URL(siteOrigin).host}
           </div>
         </div>
 
@@ -141,7 +143,7 @@ export default async function Image() {
               display: "flex",
             }}
           >
-            Play together, instantly.
+            Challenge a friend.
           </div>
           <div
             style={{
@@ -152,7 +154,7 @@ export default async function Image() {
               display: "flex",
             }}
           >
-            16 Instant Board, Card &amp; Arcade Games — Zero Installs
+            {getAllGames().length} free browser games. Share a link and play together.
           </div>
         </div>
 

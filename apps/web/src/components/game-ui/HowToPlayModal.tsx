@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
+import Link from "next/link";
+import { useEffect, useId } from "react";
 import { getGameMetadata } from "@/platform/registry";
 import { getGameHowToPlayGuide } from "@/platform/registry/howToPlayData";
 import { soundManager } from "@/platform/audio";
@@ -10,6 +11,7 @@ import { TactileSurface } from "./tactile/TactileSurface";
 interface HowToPlayModalProps {
   gameId: string;
   isOpen: boolean;
+  keepMounted?: boolean;
   onClose: () => void;
 }
 
@@ -23,7 +25,9 @@ export function HowToPlayModal({
   gameId,
   isOpen,
   onClose,
+  keepMounted = false,
 }: HowToPlayModalProps) {
+  const titleId = useId();
   const guide = getGameHowToPlayGuide(gameId);
   const metadata = getGameMetadata(gameId);
 
@@ -41,7 +45,7 @@ export function HowToPlayModal({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen || !guide) {
+  if ((!isOpen && !keepMounted) || !guide) {
     return null;
   }
 
@@ -58,7 +62,8 @@ export function HowToPlayModal({
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#1c1917]/40 backdrop-blur-[2px] select-none"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="how-to-play-modal-title"
+      hidden={!isOpen}
+      aria-labelledby={titleId}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           handleClose();
@@ -73,7 +78,7 @@ export function HowToPlayModal({
               How to Play
             </p>
             <h2
-              id="how-to-play-modal-title"
+              id={titleId}
               className="mt-0.5 text-lg sm:text-xl font-bold text-[#1c1917] tracking-tight truncate"
             >
               {gameTitle}
@@ -149,6 +154,33 @@ export function HowToPlayModal({
               {guide.proTip}
             </p>
           </div>
+          {metadata && (
+            <section className="space-y-2 text-xs leading-relaxed text-stone-700">
+              <h3 className="font-semibold text-stone-900">
+                {gameId === "spin-wheel" ? "How do I pick several winners?" : "How can I play with a friend?"}
+              </h3>
+              <p>
+                {gameId === "spin-wheel"
+                  ? "Remove the selected name after each spin, then spin again to pick a different winner."
+                  : metadata.supportedModes.includes("online-2p")
+                    ? "Choose online play, create a room and send the invite link or room code to your friend."
+                    : "Choose local two-player mode and play together on the same screen."}
+              </p>
+              <h3 className="pt-1 font-semibold text-stone-900">Try another game</h3>
+              <div className="flex flex-wrap gap-2">
+                {guide.related.map(getGameMetadata).map((game) => game && (
+                  <Link
+                    key={game.id}
+                    href={`/games/${game.id}`}
+                    prefetch={false}
+                    className="rounded-lg border border-stone-200 px-3 py-2 font-medium hover:bg-stone-100"
+                  >
+                    {game.title}
+                  </Link>
+                ))}
+              </div>
+            </section>
+          )}
         </div>
 
         {/* Footer Button */}

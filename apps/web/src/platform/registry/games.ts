@@ -16,7 +16,7 @@ export const GAME_MANIFESTS: GameManifest[] = [
     title: "Tic-Tac-Toe",
     shortDescription: "The classic 3x3 strategic grid game.",
     description:
-      "Align three of your marks horizontally, vertically, or diagonally to claim victory. Supports local 2-player, AI bot, and online 2-player modes.",
+      "Play Tic-Tac-Toe online with a friend, share a screen or challenge a bot. Line up three Xs or Os on a 3×3 board before your opponent does.",
     category: "board",
     engine: "react-dom",
     status: "available",
@@ -35,7 +35,7 @@ export const GAME_MANIFESTS: GameManifest[] = [
     title: "Connect Four",
     shortDescription: "Drop discs to connect four in a row.",
     description:
-      "A vertical battle of wits. Drop checkers into the grid and be the first to connect four in a line locally, vs AI bot, or online.",
+      "Drop discs into a seven-column grid and connect four in a row, column or diagonal. Play against a friend online, on one screen or against a bot.",
     category: "board",
     engine: "react-dom",
     status: "available",
@@ -54,7 +54,7 @@ export const GAME_MANIFESTS: GameManifest[] = [
     title: "Checkers",
     shortDescription: "Jump opponent pieces and king your checkers.",
     description:
-      "Diagonal movement, multi-jumps, and crowned kings. Classic board gaming experience optimized for mobile touch.",
+      "Play checkers online with a friend or practice against a bot. Chain jumps, protect your back row and crown kings on an 8×8 board.",
     category: "board",
     engine: "react-dom",
     status: "available",
@@ -73,7 +73,7 @@ export const GAME_MANIFESTS: GameManifest[] = [
     title: "Dots and Boxes",
     shortDescription: "Draw lines, complete squares, and outsmart your opponent.",
     description:
-      "Connect dots on a 5x5 grid. Complete a box to capture points and take an extra turn. Challenge intelligent bots or play local and online 2-player matches.",
+      "Join two dots to draw a line. Close a box to score and take another turn. Play Dots and Boxes online with a friend or share a screen.",
     category: "board",
     engine: "react-dom",
     status: "available",
@@ -92,7 +92,7 @@ export const GAME_MANIFESTS: GameManifest[] = [
     title: "Chain Reaction",
     shortDescription: "Trigger explosive orb cascades across a tactical grid.",
     description:
-      "Place orbs on a 6x8 board. When a cell reaches critical mass, it explodes into orthogonal neighbors, converting enemy orbs and triggering chain reactions. Play local matches, challenge intelligent bots, or duel online.",
+      "Play Chain Reaction online or on one device. Build up orbs in corners and along edges to set off explosions and capture your opponent’s cells.",
     category: "board",
     engine: "react-dom",
     status: "available",
@@ -111,7 +111,7 @@ export const GAME_MANIFESTS: GameManifest[] = [
     title: "Wall Maze",
     shortDescription: "Outmaneuver your rival through shifting walls.",
     description:
-      "Race your pawn across a 9x9 grid while dropping 2-tile walls to force detours. Jump opponents, guard your corridors, and never seal off the final path.",
+      "Race a friend to the far side of the board in Wall Maze. Place walls to force a detour, jump over your rival or practice against a bot.",
     category: "board",
     engine: "react-dom",
     status: "available",
@@ -130,7 +130,7 @@ export const GAME_MANIFESTS: GameManifest[] = [
     title: "UNO No Mercy",
     shortDescription: "2–12 player online card battle with +10 stacks and the 25-card Mercy Rule.",
     description:
-      "The most ruthless UNO ever made for 2–12 players. Stack +2, +4, +6, and +10 penalties, swap hands with 7s, survive Wild Color Roulette, and stay under the Mercy Limit to win.",
+      "Play UNO No Mercy online in a room for 2–12 players. Stack draw cards, swap hands and stay below 25 cards to avoid elimination.",
     category: "board",
     engine: "react-dom",
     status: "available",
@@ -170,7 +170,7 @@ export const GAME_MANIFESTS: GameManifest[] = [
     title: "Brick Blast",
     shortDescription: "Breakout-style arcade block buster.",
     description:
-      "Control the paddle, deflect the high-speed ball, and shatter all descending brick formations locally, vs AI bot, or in online duels.",
+      "Bounce the ball past your rival’s paddle, break armored bricks and catch power-ups. Play Brick Blast online, on one device or against a bot.",
     category: "arcade",
     engine: "phaser",
     status: "available",
@@ -189,7 +189,7 @@ export const GAME_MANIFESTS: GameManifest[] = [
     title: "Ping Pong",
     shortDescription: "Fast-paced top-down table tennis duel.",
     description:
-      "Swipe to slice, apply Magnus spin curves, and outplay your opponent in tactical top-down arcade table tennis.",
+      "Play two-player table tennis online or on one screen. Slide your paddle as you return the ball to add spin and curve a shot past your rival.",
     category: "arcade",
     engine: "phaser",
     status: "available",
@@ -208,7 +208,7 @@ export const GAME_MANIFESTS: GameManifest[] = [
     title: "Knife Thrower",
     shortDescription: "Head-to-head 2-player spinning trunk knife duel.",
     description:
-      "Throw knives from opposite sides into a shared rotating trunk. Embed your blades without hitting existing knives in tense local 2-player or bot matches.",
+      "Aim at a spinning wooden target in Knife Thrower. Find a gap between blades and challenge a friend on one screen or play a bot.",
     category: "arcade",
     engine: "phaser",
     status: "available",
@@ -227,7 +227,7 @@ export const GAME_MANIFESTS: GameManifest[] = [
     title: "Star Catcher",
     shortDescription: "High-speed 2-player spaceship dogfight for stars.",
     description:
-      "Pilot starfighters in cosmic space drift duels. Collect radiant stars while navigating screen-warp boundaries, gravitational black holes, and drifting asteroids.",
+      "Race a friend online to collect five stars in Star Catcher. Steer around asteroids and use the screen edges to take shortcuts across space.",
     category: "arcade",
     engine: "phaser",
     status: "available",
@@ -246,7 +246,7 @@ export const GAME_MANIFESTS: GameManifest[] = [
     title: "Dodge Arena",
     shortDescription: "Survival arcade duel dodging dynamic hazards.",
     description:
-      "Two players enter a deadly hazard arena. Evade falling strikes, sweeping lasers, and bouncing kinetic orbs in fast-paced survival duels.",
+      "Dodge meteors, lasers and bouncing orbs with just three hearts. See who survives longer in an online duel, a local match or a game against a bot.",
     category: "arcade",
     engine: "phaser",
     status: "available",
@@ -265,7 +265,7 @@ export const GAME_MANIFESTS: GameManifest[] = [
     title: "Mini Golf Duel",
     shortDescription: "Turn-based 2-player mini-golf arcade duel.",
     description:
-      "Control your golf ball, calculate angles and bank shots, avoid water hazards, and sink the ball in the fewest strokes across 3 challenging courses.",
+      "Play two-player mini golf online with a friend. Bank shots off the rails, avoid the water and finish three holes in the fewest strokes.",
     category: "arcade",
     engine: "phaser",
     status: "available",
@@ -284,7 +284,7 @@ export const GAME_MANIFESTS: GameManifest[] = [
     title: "Typing Race",
     shortDescription: "High-speed 2-player multiplayer typing sprint.",
     description:
-      "Race head-to-head on a dual-lane asphalt track. Speed and keystroke precision drive your car to the checkered finish line vs Ghost Bot or in online 2P sprints.",
+      "Race a friend online or test your typing speed against a bot. Watch your words per minute and accuracy as you type your way to the finish line.",
     category: "arcade",
     engine: "react-dom",
     status: "available",
@@ -303,7 +303,7 @@ export const GAME_MANIFESTS: GameManifest[] = [
     title: "Light Fingers",
     shortDescription: "Fast-paced coin and cash grabbing duel.",
     description:
-      "Reflex money-stealing duel. Drag coins and cash into your safe vault before your rival does. Pull together on banknotes to rip them in half. First to 15 points wins!",
+      "Drag coins and notes into your vault in a two-player reflex game. Play Light Fingers on one screen or race a bot to 15 points.",
     category: "arcade",
     engine: "react-dom",
     status: "available",
@@ -373,7 +373,7 @@ export const GAME_MANIFESTS: GameManifest[] = [
     title: "Spin Wheel",
     shortDescription: "Add names, spin the wheel, and choose one winner fairly.",
     description:
-      "A simple, fair way to pick one name from your group. Add participants and spin to choose a winner.",
+      "Enter names and spin a free random picker wheel to choose a winner, settle who goes first or pick a class volunteer. No sign-up needed.",
     category: "random-royale",
     engine: "react-dom",
     status: "available",

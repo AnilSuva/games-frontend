@@ -66,6 +66,7 @@ function shouldBypassRequest(request, url) {
     pathname.startsWith("/ws/") ||
     pathname === "/health" ||
     pathname.startsWith("/api/") ||
+    pathname.startsWith("/_vercel/") ||
     pathname === "/opengraph-image" ||
     pathname.endsWith("/opengraph-image")
   ) {

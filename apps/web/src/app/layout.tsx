@@ -3,6 +3,8 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { Header } from "@/components/shell/Header";
 import { Footer } from "@/components/shell/Footer";
 import { ServiceWorkerRegistrar } from "@/components/shell/ServiceWorkerRegistrar";
+import { WebAnalytics } from "@/components/shell/WebAnalytics";
+import { siteOrigin } from "@/platform/seo";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -23,24 +25,12 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  metadataBase: new URL(
-    process.env.NEXT_PUBLIC_SITE_URL ?? "https://games.anilsuva.com"
-  ),
+  metadataBase: new URL(siteOrigin),
+  verification: { google: process.env.GOOGLE_SITE_VERIFICATION?.trim() || undefined },
   title: {
     default: "OmniPlay — Instant Board, Card & Arcade Games",
     template: "%s | OmniPlay",
   },
-  description:
-    "16 instant board, card & arcade games with online multiplayer, intelligent bots, and zero installs.",
-  keywords: [
-    "games",
-    "web games",
-    "board games",
-    "arcade",
-    "multiplayer games",
-    "tic-tac-toe",
-    "uno no mercy",
-  ],
   authors: [{ name: "OmniPlay" }],
   icons: {
     icon: [
@@ -55,19 +45,6 @@ export const metadata: Metadata = {
     capable: true,
     statusBarStyle: "default",
     title: "OmniPlay",
-  },
-  openGraph: {
-    title: "OmniPlay — Instant Board, Card & Arcade Games",
-    description:
-      "16 instant board, card & arcade games with online multiplayer, intelligent bots, and zero installs.",
-    siteName: "OmniPlay",
-    type: "website",
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "OmniPlay — Instant Board, Card & Arcade Games",
-    description:
-      "16 instant board, card & arcade games with online multiplayer, intelligent bots, and zero installs.",
   },
 };
 
@@ -96,6 +73,7 @@ export default function RootLayout({
         </main>
         <Footer />
         <ServiceWorkerRegistrar />
+        {process.env.VERCEL_ENV === "production" && <WebAnalytics />}
       </body>
     </html>
   );

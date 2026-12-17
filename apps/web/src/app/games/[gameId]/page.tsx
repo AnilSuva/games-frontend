@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { getGameMetadata, getAllAvailableGameIds } from "@/platform/registry";
 import { GameContainer } from "@/components/game-host/GameContainer";
 import { SpinWheel } from "@/games/random-royale/spin-wheel";
+import { gameMetadata, siteOrigin } from "@/platform/seo";
 
 interface GamePageProps {
   params: Promise<{ gameId: string }>;
@@ -25,33 +26,8 @@ export async function generateMetadata({ params }: GamePageProps): Promise<Metad
   const { gameId } = await params;
   const game = getGameMetadata(gameId);
 
-  if (!game) {
-    return {
-      title: "Game Not Found",
-      description: "The requested game does not exist on OmniPlay.",
-    };
-  }
-
-  const title = `${game.title} — OmniPlay`;
-  const description = game.description;
-
-  return {
-    title: {
-      absolute: title,
-    },
-    description,
-    openGraph: {
-      title,
-      description,
-      type: "website",
-      siteName: "OmniPlay",
-    },
-    twitter: {
-      card: "summary_large_image",
-      title,
-      description,
-    },
-  };
+  if (!game) notFound();
+  return gameMetadata(game);
 }
 
 export default async function GamePage({ params }: GamePageProps) {
@@ -62,15 +38,32 @@ export default async function GamePage({ params }: GamePageProps) {
     notFound();
   }
 
-  // Spin Wheel is a standalone experience that manages its own full-page layout
-  // and does not need the shared GameContainer HUD, pause modal, or atmosphere.
-  if (game.id === "spin-wheel") {
-    return <SpinWheel />;
-  }
+  const isTool = game.id === "spin-wheel";
+  const url = `${siteOrigin}/games/${game.id}`;
+  const schema = {
+    "@context": "https://schema.org",
+    "@type": isTool ? "WebApplication" : "VideoGame",
+    name: game.title,
+    description: game.description,
+    url,
+    image: `${url}/opengraph-image`,
+    isAccessibleForFree: true,
+    applicationCategory: isTool ? "UtilitiesApplication" : "GameApplication",
+    operatingSystem: "Web browser",
+  };
 
   return (
-    <div className="active-game-page flex-1 flex min-h-0 flex-col w-full">
-      <GameContainer game={game} />
-    </div>
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replace(/</g, "\\u003c") }}
+      />
+      {isTool ? <SpinWheel /> : (
+        <div className="active-game-page flex-1 flex min-h-0 flex-col w-full">
+          <h1 className="sr-only">{game.title}</h1>
+          <GameContainer game={game} />
+        </div>
+      )}
+    </>
   );
 }

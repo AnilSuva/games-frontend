@@ -199,6 +199,7 @@ export function GameHUD({
       <QuickReactionTrigger />
       {hasGuide && (
         <HowToPlayModal
+          keepMounted
           gameId={resolvedGameId}
           isOpen={isHelpOpen}
           onClose={() => setIsHelpOpen(false)}

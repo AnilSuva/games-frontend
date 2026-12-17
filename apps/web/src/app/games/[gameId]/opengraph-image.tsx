@@ -1,3 +1,4 @@
+import { siteOrigin } from "@/platform/seo";
 import { ImageResponse } from "next/og";
 import { getAllAvailableGameIds, getGameMetadata } from "@/platform/registry";
 import type { GameMetadata } from "@/platform/registry/types";
@@ -41,11 +42,9 @@ function getModePills(game: GameMetadata): string[] {
     pills.push("1v1 Local");
   }
   if (game.id === "spin-wheel") {
-    pills.push("Group Tool", "Fair Randomizer");
+    pills.push("Random Name Picker");
   }
-  if (pills.length === 0) {
-    pills.push("Instant Play");
-  }
+  pills.push("No Download");
 
   return pills;
 }
@@ -284,7 +283,7 @@ export default async function Image({
               display: "flex",
             }}
           >
-            games.anilsuva.com
+            {new URL(siteOrigin).host}
           </div>
         </div>
       </div>

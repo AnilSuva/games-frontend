@@ -1,5 +1,6 @@
 export interface GameHowToPlayGuide {
   gameId: string;
+  related: [string, string];
   tagline: string;
   rules: [string, string, string];
   controls: string;
@@ -9,6 +10,7 @@ export interface GameHowToPlayGuide {
 export const GAME_HOW_TO_PLAY: Record<string, GameHowToPlayGuide> = {
   "uno-no-mercy": {
     gameId: "uno-no-mercy",
+    related: ["spin-wheel", "chain-reaction"],
     tagline:
       "Empty your hand first—or survive as the last player standing under the Mercy Rule (2–12 players).",
     rules: [
@@ -23,6 +25,7 @@ export const GAME_HOW_TO_PLAY: Record<string, GameHowToPlayGuide> = {
   },
   "chain-reaction": {
     gameId: "chain-reaction",
+    related: ["dots-and-boxes", "wall-maze"],
     tagline:
       "Overload cells to trigger cascading explosions that convert every rival orb on the board.",
     rules: [
@@ -37,6 +40,7 @@ export const GAME_HOW_TO_PLAY: Record<string, GameHowToPlayGuide> = {
   },
   "wall-maze": {
     gameId: "wall-maze",
+    related: ["checkers", "dots-and-boxes"],
     tagline:
       "Race your pawn to the opposite edge while dropping 2-tile walls to detour your rival.",
     rules: [
@@ -51,6 +55,7 @@ export const GAME_HOW_TO_PLAY: Record<string, GameHowToPlayGuide> = {
   },
   "tic-tac-toe": {
     gameId: "tic-tac-toe",
+    related: ["connect-four", "dots-and-boxes"],
     tagline:
       "Align three of your marks horizontally, vertically, or diagonally on a 3×3 grid.",
     rules: [
@@ -64,6 +69,7 @@ export const GAME_HOW_TO_PLAY: Record<string, GameHowToPlayGuide> = {
   },
   "connect-four": {
     gameId: "connect-four",
+    related: ["tic-tac-toe", "checkers"],
     tagline:
       "Drop colored discs into the 7×6 grid and connect four in any direction before your opponent.",
     rules: [
@@ -78,6 +84,7 @@ export const GAME_HOW_TO_PLAY: Record<string, GameHowToPlayGuide> = {
   },
   checkers: {
     gameId: "checkers",
+    related: ["wall-maze", "connect-four"],
     tagline:
       "Jump rival pieces diagonally, chain multi-captures, and crown Kings to dominate the 8×8 board.",
     rules: [
@@ -92,6 +99,7 @@ export const GAME_HOW_TO_PLAY: Record<string, GameHowToPlayGuide> = {
   },
   "dots-and-boxes": {
     gameId: "dots-and-boxes",
+    related: ["chain-reaction", "tic-tac-toe"],
     tagline:
       "Claim edges between dots to close 1×1 boxes, earn bonus turns, and win the majority on a 5×5 grid.",
     rules: [
@@ -106,6 +114,7 @@ export const GAME_HOW_TO_PLAY: Record<string, GameHowToPlayGuide> = {
   },
   "brick-blast": {
     gameId: "brick-blast",
+    related: ["ping-pong", "dodge-arena"],
     tagline:
       "Deflect high-speed balls off your paddle, shatter brick formations, and push past your rival's goal line.",
     rules: [
@@ -120,6 +129,7 @@ export const GAME_HOW_TO_PLAY: Record<string, GameHowToPlayGuide> = {
   },
   "ping-pong": {
     gameId: "ping-pong",
+    related: ["brick-blast", "mini-golf-duel"],
     tagline:
       "Fast-paced top-down table tennis duel with real Magnus spin curves and rapid rallies.",
     rules: [
@@ -134,6 +144,7 @@ export const GAME_HOW_TO_PLAY: Record<string, GameHowToPlayGuide> = {
   },
   "knife-thrower": {
     gameId: "knife-thrower",
+    related: ["light-fingers", "brick-blast"],
     tagline:
       "Time your throws from opposite sides into a spinning wooden trunk without striking embedded blades.",
     rules: [
@@ -148,6 +159,7 @@ export const GAME_HOW_TO_PLAY: Record<string, GameHowToPlayGuide> = {
   },
   "star-catcher": {
     gameId: "star-catcher",
+    related: ["dodge-arena", "mini-golf-duel"],
     tagline:
       "Pilot your starfighter across screen-wrapping space to capture 5 stars before your rival.",
     rules: [
@@ -162,6 +174,7 @@ export const GAME_HOW_TO_PLAY: Record<string, GameHowToPlayGuide> = {
   },
   "dodge-arena": {
     gameId: "dodge-arena",
+    related: ["star-catcher", "knife-thrower"],
     tagline:
       "Survive escalating waves of falling strikes, sweeping lasers, and kinetic orbs longer than your rival.",
     rules: [
@@ -176,6 +189,7 @@ export const GAME_HOW_TO_PLAY: Record<string, GameHowToPlayGuide> = {
   },
   "mini-golf-duel": {
     gameId: "mini-golf-duel",
+    related: ["ping-pong", "wall-maze"],
     tagline:
       "Sink your ball across 3 courses in the fewest total strokes using precision angles and bank shots.",
     rules: [
@@ -190,6 +204,7 @@ export const GAME_HOW_TO_PLAY: Record<string, GameHowToPlayGuide> = {
   },
   "typing-race": {
     gameId: "typing-race",
+    related: ["light-fingers", "star-catcher"],
     tagline:
       "Sprint across 45 words on a dual-lane asphalt track—speed and zero-error precision win the checkered flag.",
     rules: [
@@ -204,6 +219,7 @@ export const GAME_HOW_TO_PLAY: Record<string, GameHowToPlayGuide> = {
   },
   "light-fingers": {
     gameId: "light-fingers",
+    related: ["knife-thrower", "typing-race"],
     tagline:
       "Grab coins and banknotes into your safe vault in a simultaneous multi-touch reflex duel—first to 15 wins!",
     rules: [
@@ -218,6 +234,7 @@ export const GAME_HOW_TO_PLAY: Record<string, GameHowToPlayGuide> = {
   },
   "spin-wheel": {
     gameId: "spin-wheel",
+    related: ["uno-no-mercy", "tic-tac-toe"],
     tagline:
       "Add participants, spin the weighted wheel, and pick one winner fairly every time.",
     rules: [
