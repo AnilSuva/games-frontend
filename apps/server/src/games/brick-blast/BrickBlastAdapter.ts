@@ -106,12 +106,17 @@ export class BrickBlastAdapter
         };
       }
 
-      if (action.event === "ball_sync" || action.event === "brick_destroyed") {
-        if (role !== "orange") {
-          return {
-            valid: false,
-            error: "Only host can broadcast ball sync or brick destruction",
-          };
+      if (
+        role !== "orange" &&
+        ["ball_sync", "brick_destroyed", "level_complete", "game_over"].includes(action.event)
+      ) {
+        return { valid: false, error: "Only the host can report game physics or results" };
+      }
+
+      if (action.event === "game_over") {
+        const winner = (action.data as { winner?: unknown } | undefined)?.winner;
+        if (winner !== "orange" && winner !== "blue" && winner !== "draw") {
+          return { valid: false, error: "Invalid Brick Blast result" };
         }
       }
 
@@ -119,7 +124,7 @@ export class BrickBlastAdapter
     }
 
     if (action.type === "REMATCH") {
-      if (state.status !== "won") {
+      if (state.status !== "won" && state.status !== "draw") {
         return {
           valid: false,
           error: "Game is still in progress",
@@ -184,27 +189,27 @@ export class BrickBlastAdapter
       }
 
       if (action.event === "game_over") {
-        const data = action.data as { winner?: PlatformPlayer; score?: number } | undefined;
-        const winner = data?.winner === "orange" || data?.winner === "blue" ? data.winner : null;
+        const { winner, score } = action.data as { winner: PlatformPlayer | "draw"; score?: number };
+        const status = winner === "draw" ? "draw" : "won";
 
         const nextState: BrickBlastGameState = {
           ...state,
-          status: "won",
+          status,
           winner,
-          resultReason: "win",
+          resultReason: winner === "draw" ? "draw" : "win",
         };
 
         return {
           nextState,
           result: {
-            status: "won",
+            status,
             winner,
           },
           events: [
             {
               type: "game_event",
               event: "game_over",
-              data: { winner, score: data?.score },
+              data: { winner, score },
             },
           ],
         };
@@ -297,7 +302,7 @@ export class BrickBlastAdapter
     if (state.status !== "in_progress") {
       return {
         nextState: state,
-        isCompleted: state.status === "won",
+        isCompleted: state.status === "won" || state.status === "draw",
       };
     }
 

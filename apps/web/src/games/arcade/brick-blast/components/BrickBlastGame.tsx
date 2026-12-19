@@ -7,6 +7,7 @@ import { GameResultPopup } from "@/components/game-ui/GameResultPopup";
 import { consumeStartingPlayer, type PlatformPlayer } from "@/games/common/startingPlayer";
 import { soundManager } from "@/platform/audio";
 import { GAME_WIDTH, GAME_HEIGHT } from "../config/balance";
+import type { BrickBlastWinner } from "../game/types";
 import { createResultSoundGuard, getResultSound } from "@/games/common/resultSound";
 import { observePhaserResize } from "@/games/common/phaserResize";
 import { useOnlineBrickBlast } from "@/platform/multiplayer/useOnlineBrickBlast";
@@ -36,7 +37,8 @@ const BRICK_BLAST_MODES: GameModeOption[] = [
 ];
 
 const PLAYER_COLOR_FOOTER = (
-  <div className="flex items-center gap-3 text-xs text-[#6b665f]">
+  <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-xs text-[#6b665f]">
+    <p className="w-full text-center font-semibold text-[#1c1917]">Two balls in play. Miss either one and you lose.</p>
     <span className="flex items-center gap-1.5 font-medium">
       <span className="w-2 h-2 rounded-full bg-[#2563eb]" />
       Blue (Top)
@@ -50,6 +52,10 @@ const PLAYER_COLOR_FOOTER = (
 );
 
 type BrickBlastGameMode = "1v1" | "vs-bot" | "online";
+
+function winnerName(winner: BrickBlastWinner) {
+  return winner === "draw" ? "draw" : winner === "orange" ? "Orange" : "Blue";
+}
 
 export default function BrickBlastGame({
   onGameOver,
@@ -71,7 +77,7 @@ export default function BrickBlastGame({
   const [botPaddle] = useState<PlatformPlayer>("blue");
   const [isPopupDismissed, setIsPopupDismissed] = useState<boolean>(false);
   const [gameOverResult, setGameOverResult] = useState<{
-    winner: PlatformPlayer;
+    winner: BrickBlastWinner;
     score: number;
   } | null>(null);
 
@@ -160,7 +166,7 @@ export default function BrickBlastGame({
     const prevStatus = prevOnlineStatusRef.current;
     prevOnlineStatusRef.current = currentStatus ?? null;
 
-    if (prevStatus === "won" && currentStatus === "in_progress") {
+    if ((prevStatus === "won" || prevStatus === "draw") && currentStatus === "in_progress") {
       onlineResultSoundGuardRef.current.reset();
       setIsPopupDismissed(false);
       setGameOverResult(null);
@@ -221,7 +227,7 @@ export default function BrickBlastGame({
 
     if (winner) {
       onGameOver({
-        winner: winner === "orange" ? "Orange" : "Blue",
+        winner: winnerName(winner),
         score:
           online.myRole === "orange"
             ? online.gameState?.scores.orange ?? 0
@@ -367,7 +373,7 @@ export default function BrickBlastGame({
             onLevelChange: () => {
               // Level transitions are handled internally in Phaser
             },
-            onGameOver: (result: { winner: PlatformPlayer; score: number }) => {
+            onGameOver: (result: { winner: BrickBlastWinner; score: number }) => {
               if (!isMounted) return;
 
               if (selectedMode !== "online") {
@@ -387,13 +393,13 @@ export default function BrickBlastGame({
                   botResultRecordedRef.current = true;
                   recordBotMatchResult(
                     "brick-blast",
-                    result.winner === humanPlayer ? "win" : "loss"
+                    result.winner === "draw" ? "draw" : result.winner === humanPlayer ? "win" : "loss"
                   );
                 }
 
                 setGameOverResult(result);
                 callbacksRef.current.onGameOver({
-                  winner: result.winner === "orange" ? "Orange" : "Blue",
+                  winner: winnerName(result.winner),
                   score: result.score,
                   details: {
                     winnerColor: result.winner,
@@ -500,33 +506,20 @@ export default function BrickBlastGame({
   const isOnline = selectedMode === "online";
   const isMatchOver = isOnline ? online.isGameOver : Boolean(gameOverResult);
 
-  const resultMessage = isOnline
-    ? online.isWinner
-      ? online.gameState?.resultReason === "disconnect_forfeit"
-        ? "Opponent forfeited • You won!"
-        : "You won!"
-      : online.isLoser
-      ? online.gameState?.resultReason === "disconnect_forfeit"
-        ? "Forfeited"
-        : "Opponent won"
-      : "Match Over"
-    : gameOverResult?.winner === "orange"
-    ? "Orange won"
-    : gameOverResult?.winner === "blue"
-    ? "Blue won"
-    : "Match Over";
+  const winner = isOnline ? online.winner : gameOverResult?.winner;
+  const forfeit = online.gameState?.resultReason === "disconnect_forfeit";
+  let resultMessage = "Match Over";
+  if (winner === "draw") {
+    resultMessage = "Draw • Both missed";
+  } else if (!isOnline && winner) {
+    resultMessage = `${winnerName(winner)} won`;
+  } else if (isOnline && online.isWinner) {
+    resultMessage = forfeit ? "Opponent forfeited • You won!" : "You won!";
+  } else if (isOnline && online.isLoser) {
+    resultMessage = forfeit ? "Forfeited" : "Opponent won";
+  }
 
-  const resultAccent = isOnline
-    ? online.gameState?.winner === "orange"
-      ? "#e0530a"
-      : online.gameState?.winner === "blue"
-      ? "#2563eb"
-      : null
-    : gameOverResult?.winner === "orange"
-    ? "#e0530a"
-    : gameOverResult?.winner === "blue"
-    ? "#2563eb"
-    : null;
+  const resultAccent = winner === "orange" ? "#e0530a" : winner === "blue" ? "#2563eb" : null;
 
   const rematchText = isOnline
     ? online.hasRequestedRematch && !online.opponentRequestedRematch

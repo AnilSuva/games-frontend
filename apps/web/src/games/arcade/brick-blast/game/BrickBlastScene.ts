@@ -19,7 +19,6 @@ import {
   MAX_BALL_POWER,
   MIN_SPEED_FACTOR,
   MAX_SPEED_FACTOR,
-  MAX_ACTIVE_BALLS,
   POWERUP_FALL_SPEED,
   POINTS_NORMAL_BRICK,
   POINTS_STRONG_BRICK,
@@ -28,12 +27,13 @@ import {
 } from "../config/balance";
 import { ALL_POWER_UP_TYPES, POWER_UP_DEFINITIONS, type PowerUpType } from "../config/powerUps";
 import { generateLevel, getLevelBaseSpeed } from "../levels/generator";
-import type { Ball, Brick, BrickBlastCallbacks, DroppedPowerUp, Paddle } from "./types";
+import type { Ball, Brick, BrickBlastCallbacks, BrickBlastWinner, DroppedPowerUp, Paddle } from "./types";
 import type { PlatformPlayer } from "@/games/common/startingPlayer";
 import { soundManager } from "@/platform/audio";
 import { haptics } from "@/platform/haptics/haptics";
 import { ArcadeJuiceController } from "@/games/arcade/common/arcadeJuice";
 import { BrickBlastBotController } from "./botController";
+import { createOpeningPair, getRallyOutcome } from "./rally";
 import type {
   BallSyncPayload,
   BrickDestroyedPayload,
@@ -64,7 +64,7 @@ export class BrickBlastScene extends Phaser.Scene {
   private callbacks!: BrickBlastCallbacks;
   private currentLevel = 1;
   private score = 0;
-  private currentStarter: PlatformPlayer = "orange";
+  private servingRight: PlatformPlayer = "orange";
   private mode: "1v1" | "vs-bot" | "online" = "1v1";
   private difficulty: "easy" | "medium" | "hard" = "medium";
   private botPaddle: PlatformPlayer = "blue";
@@ -168,7 +168,7 @@ export class BrickBlastScene extends Phaser.Scene {
   }
 
   init(data: SceneInitData) {
-    this.currentStarter = data.startingPlayer || "orange";
+    this.servingRight = data.startingPlayer || "orange";
     this.callbacks = data.callbacks || {};
     this.mode = data.mode || "1v1";
     this.difficulty = data.difficulty || "medium";
@@ -262,9 +262,6 @@ export class BrickBlastScene extends Phaser.Scene {
     // 6. Initialize cosmetic juice controller & build Level 1 Bricks
     this.juice = new ArcadeJuiceController(this, { trailDepth: 9, sparkDepth: 28 });
     this.buildCurrentLevel();
-    if (this.isHost) {
-      this.serveBall(this.currentStarter);
-    }
 
     // 7. Instantiate preloaded audio
     this.tileBreakSound = soundManager.addPhaserSound(this, "tileBreak");
@@ -298,13 +295,14 @@ export class BrickBlastScene extends Phaser.Scene {
   }
 
   private buildCurrentLevel() {
-    // Clear old bricks
-    for (const b of this.bricks) {
-      b.alive = false;
-      b.graphics?.clear();
-      b.graphics?.destroy();
-    }
-    this.bricks = [];
+    this.clearAllGameObjects();
+    this.orangePaddle.x = GAME_WIDTH / 2;
+    this.bluePaddle.x = GAME_WIDTH / 2;
+    this.renderPaddle(this.orangePaddle, COLOR_ORANGE);
+    this.renderPaddle(this.bluePaddle, COLOR_BLUE);
+    this.botController?.reset(GAME_WIDTH / 2);
+    this.opponentTargetX = null;
+    this.lastSentPointerX = GAME_WIDTH / 2;
 
     const levelData = generateLevel(this.currentLevel);
 
@@ -321,6 +319,7 @@ export class BrickBlastScene extends Phaser.Scene {
     }
 
     this.hasLevelStarted = true;
+    if (this.isHost) this.serveBalls();
   }
 
   private renderBrick(brick: Brick) {
@@ -347,40 +346,19 @@ export class BrickBlastScene extends Phaser.Scene {
     }
   }
 
-  private serveBall(server: PlatformPlayer) {
-    const baseSpeed = getLevelBaseSpeed(this.currentLevel);
-    const radius = DEFAULT_BALL_RADIUS;
-    const power = DEFAULT_BALL_POWER;
-
-    const x = GAME_WIDTH / 2;
-    const y = server === "orange" ? this.orangePaddle.y - 18 : this.bluePaddle.y + 18;
-
-    // Launch trajectory: toward the opposing player with subtle horizontal variation
-    const launchAngleDeg = (Math.random() - 0.5) * 36; // -18 to +18 deg
-    const rad = (launchAngleDeg * Math.PI) / 180;
-    const dirY = server === "orange" ? -1 : 1;
-
-    const vx = baseSpeed * Math.sin(rad);
-    const vy = dirY * baseSpeed * Math.cos(rad);
-
-    const graphics = this.add.graphics().setDepth(10);
-    const ball: Ball = {
+  private serveBalls() {
+    this.balls = createOpeningPair(this.currentLevel, this.servingRight).map((serve) => ({
+      ...serve,
       id: ++this.ballIdCounter,
-      x,
-      y,
-      vx,
-      vy,
-      radius,
-      power,
-      speedMultiplier: 1.0,
+      radius: DEFAULT_BALL_RADIUS,
+      power: DEFAULT_BALL_POWER,
+      speedMultiplier: 1,
       active: true,
-      graphics,
-    };
+      graphics: this.add.graphics().setDepth(10),
+    }));
+    for (const ball of this.balls) this.renderBall(ball);
 
-    this.renderBall(ball);
-    this.balls.push(ball);
-
-    if (this.mode === "online" && this.isHost) {
+    if (this.mode === "online") {
       this.lastSyncTime = performance.now();
       this.sendBallSyncImmediate();
     }
@@ -665,6 +643,7 @@ export class BrickBlastScene extends Phaser.Scene {
 
     // 3. Update active balls
     this.updateBalls(dt);
+    if (this.isGameOver) return;
 
     // 4. Update dropped power-ups
     this.updatePowerUps(dt);
@@ -908,7 +887,6 @@ export class BrickBlastScene extends Phaser.Scene {
   }
 
   private updateBallsHost(dt: number) {
-    let hadEscape = false;
     let hadBounce = false;
 
     for (const ball of this.balls) {
@@ -935,29 +913,19 @@ export class BrickBlastScene extends Phaser.Scene {
       if (this.checkPaddleDeflection(ball, this.bluePaddle, 1)) {
         hadBounce = true;
       }
-
-      // Brick collisions
-      if (this.checkBrickCollisions(ball)) {
-        hadBounce = true;
-      }
-
-      // Boundary escape / Loss condition
-      if (ball.y - ball.radius > GAME_HEIGHT) {
-        // Breached Orange (bottom) defense
-        this.handleBallEscape(ball, "blue");
-        hadEscape = true;
-      } else if (ball.y + ball.radius < 0) {
-        // Breached Blue (top) defense
-        this.handleBallEscape(ball, "orange");
-        hadEscape = true;
-      } else {
-        this.renderBall(ball);
-      }
     }
 
-    // Only rebuild the array when a ball was actually lost this frame.
-    if (hadEscape) {
-      this.balls = this.balls.filter((b) => b.active);
+    // Resolve both defenses before the other ball can score or clear a level.
+    const winner = getRallyOutcome(this.balls);
+    if (winner) {
+      this.finishMatch(winner, this.score);
+      return;
+    }
+
+    for (const ball of this.balls) {
+      if (!ball.active) continue;
+      if (this.checkBrickCollisions(ball)) hadBounce = true;
+      this.renderBall(ball);
     }
 
     if (this.mode === "online") {
@@ -969,9 +937,9 @@ export class BrickBlastScene extends Phaser.Scene {
         this.pendingBounceSync = true;
       }
 
-      if (canSendBounce || isTickDue || hadEscape) {
+      if (canSendBounce || isTickDue) {
         this.lastSyncTime = now;
-        if (canSendBounce || hadBounce || hadEscape) {
+        if (canSendBounce || hadBounce) {
           this.lastBounceSyncTime = now;
           this.pendingBounceSync = false;
         }
@@ -1294,12 +1262,6 @@ export class BrickBlastScene extends Phaser.Scene {
     }
 
     switch (type) {
-      case "extra_ball": {
-        if (this.balls.length < MAX_ACTIVE_BALLS) {
-          this.serveBall(collectingPlayer);
-        }
-        break;
-      }
       case "speed_up": {
         for (const ball of this.balls) {
           ball.speedMultiplier = Phaser.Math.Clamp(
@@ -1349,46 +1311,41 @@ export class BrickBlastScene extends Phaser.Scene {
     }
   }
 
-  private handleBallEscape(ball: Ball, winnerIfLast: PlatformPlayer) {
-    const escapeX = ball.x;
-    const escapeY = Phaser.Math.Clamp(ball.y, 8, GAME_HEIGHT - 8);
-    ball.active = false;
-    this.juice?.clearTrail(`ball-${ball.id}`);
-    ball.graphics.destroy();
+  private finishMatch(winner: BrickBlastWinner, score: number) {
+    if (this.isGameOver) return;
+    this.isGameOver = true;
+    this.score = score;
 
-    this.juice?.spawnSparks(escapeX, escapeY, winnerIfLast === "orange" ? COLOR_BLUE : COLOR_ORANGE, 10, {
-      minSpeed: 90,
-      maxSpeed: 230,
-      lifeMs: 280,
-      shape: "shard",
-    });
+    if (this.mode === "online" && this.isHost) {
+      this.sendBallSyncImmediate();
+      this.onlineConfig?.sendGameEvent?.("game_over", { winner, score });
+    }
+
+    for (const ball of this.balls) {
+      // Freeze both views at the host's final positions.
+      ball.x = ball.targetX ?? ball.x;
+      ball.y = ball.targetY ?? ball.y;
+      this.renderBall(ball);
+      if (ball.y < TOP_PADDLE_Y || ball.y > BOTTOM_PADDLE_Y) {
+        this.juice?.spawnSparks(ball.x, ball.y, ball.y < TOP_PADDLE_Y ? COLOR_BLUE : COLOR_ORANGE, 10, {
+          minSpeed: 90,
+          maxSpeed: 230,
+          lifeMs: 280,
+          shape: "shard",
+        });
+      }
+    }
     this.juice?.microShake(5, 160);
     haptics.error();
 
-    const remainingActiveBalls = this.balls.filter((b) => b.active);
-
-    // Multi-ball failure condition: Match only ends when the final active ball is lost
-    if (remainingActiveBalls.length === 0) {
-      this.isGameOver = true;
-      this.showFloatingNotice(`Game Over • ${winnerIfLast === "orange" ? "Orange" : "Blue"} Wins!`);
-
-      if (this.mode === "online") {
-        this.onlineConfig?.sendGameEvent?.("game_over", {
-          winner: winnerIfLast,
-          score: this.score,
-        });
-      }
-
-      this.callbacks.onGameOver?.({
-        winner: winnerIfLast,
-        score: this.score,
-        details: {
-          level: this.currentLevel,
-          finalScore: this.score,
-        },
-      });
-      this.callbacks.onLifecycleChange?.("finished");
-    }
+    const result = winner === "draw" ? "Draw" : winner === "orange" ? "Orange Wins!" : "Blue Wins!";
+    this.showFloatingNotice(`Game Over • ${result}`);
+    this.callbacks.onGameOver?.({
+      winner,
+      score,
+      details: { level: this.currentLevel, finalScore: score },
+    });
+    this.callbacks.onLifecycleChange?.("finished");
   }
 
   private checkLevelCompletion() {
@@ -1411,33 +1368,11 @@ export class BrickBlastScene extends Phaser.Scene {
     this.showFloatingNotice(`Level ${this.currentLevel} Clear!`);
 
     this.time.delayedCall(1200, () => {
+      if (!this.isTransitioningLevel || this.isGameOver) return;
       this.currentLevel++;
-      // Alternate starting serve
-      this.currentStarter = this.currentStarter === "orange" ? "blue" : "orange";
-
+      this.servingRight = this.servingRight === "orange" ? "blue" : "orange";
       this.callbacks.onLevelChange?.(this.currentLevel);
-
-      // Despawn old balls and powerups
-      for (const b of this.balls) {
-        b.active = false;
-        b.graphics?.clear();
-        b.graphics?.destroy();
-      }
-      this.balls = [];
-
-      for (const p of this.powerUps) {
-        p.active = false;
-        p.graphics?.clear();
-        p.graphics?.destroy();
-      }
-      this.powerUps = [];
-
-      // Build fresh layout from next template
       this.buildCurrentLevel();
-
-      // Serve new ball from alternating starter
-      this.serveBall(this.currentStarter);
-
       this.isTransitioningLevel = false;
       this.statusText.setAlpha(0);
     });
@@ -1462,10 +1397,8 @@ export class BrickBlastScene extends Phaser.Scene {
     botPaddle?: PlatformPlayer
   ) {
     this.juice?.reset();
-    this.clearAllGameObjects();
-    this.botController?.reset(GAME_WIDTH / 2);
     this.init({
-      startingPlayer: startingPlayer || this.currentStarter,
+      startingPlayer: startingPlayer || this.servingRight,
       callbacks: this.callbacks,
       mode: mode || this.mode,
       difficulty: difficulty || this.difficulty,
@@ -1482,18 +1415,7 @@ export class BrickBlastScene extends Phaser.Scene {
       this.cameras.main.setRotation(0);
       this.statusText?.setRotation(0);
     }
-    if (this.orangePaddle) {
-      this.orangePaddle.x = GAME_WIDTH / 2;
-      this.renderPaddle(this.orangePaddle, COLOR_ORANGE);
-    }
-    if (this.bluePaddle) {
-      this.bluePaddle.x = GAME_WIDTH / 2;
-      this.renderPaddle(this.bluePaddle, COLOR_BLUE);
-    }
     this.buildCurrentLevel();
-    if (this.isHost) {
-      this.serveBall(this.currentStarter);
-    }
     this.callbacks.onLifecycleChange?.("playing");
     this.callbacks.onScoreUpdate?.(0);
     this.callbacks.onLevelChange?.(1);
@@ -1575,22 +1497,11 @@ export class BrickBlastScene extends Phaser.Scene {
   }
 
   public handleRemoteEvent(data: { event: string; data?: unknown }) {
-    if (this.mode !== "online") return;
+    if (this.mode !== "online" || this.isHost || this.isGameOver) return;
 
-    if (data.event === "game_over" && !this.isGameOver) {
-      this.isGameOver = true;
-      const d = data.data as { winner?: PlatformPlayer; score?: number } | undefined;
-      const winner = d?.winner ?? "orange";
-      this.showFloatingNotice(`Game Over • ${winner === "orange" ? "Orange" : "Blue"} Wins!`);
-      this.callbacks.onGameOver?.({
-        winner,
-        score: d?.score ?? this.score,
-        details: {
-          level: this.currentLevel,
-          finalScore: d?.score ?? this.score,
-        },
-      });
-      this.callbacks.onLifecycleChange?.("finished");
+    if (data.event === "game_over") {
+      const d = data.data as { winner?: BrickBlastWinner; score?: number } | undefined;
+      if (d?.winner) this.finishMatch(d.winner, d.score ?? this.score);
       return;
     }
 
@@ -1603,15 +1514,7 @@ export class BrickBlastScene extends Phaser.Scene {
       }
       this.isTransitioningLevel = true;
       this.showFloatingNotice(`Level ${this.currentLevel} Clear!`);
-
-      this.time.delayedCall(1200, () => {
-        this.currentLevel = nextLevel;
-        this.callbacks.onLevelChange?.(this.currentLevel);
-        this.clearAllGameObjects();
-        this.buildCurrentLevel();
-        this.isTransitioningLevel = false;
-        this.statusText.setAlpha(0);
-      });
+      this.currentLevel = nextLevel;
       return;
     }
 
@@ -1625,8 +1528,17 @@ export class BrickBlastScene extends Phaser.Scene {
   }
 
   public handleBallSync(payload: BallSyncPayload) {
-    if (this.mode !== "online" || this.isHost) return;
+    if (this.mode !== "online" || this.isHost || this.isGameOver) return;
     if (!payload?.balls) return;
+
+    // The host pauses ball updates between levels. Its next pair starts the
+    // new level, so a slower guest timer cannot clear an already-received serve.
+    if (this.isTransitioningLevel) {
+      this.buildCurrentLevel();
+      this.callbacks.onLevelChange?.(this.currentLevel);
+      this.isTransitioningLevel = false;
+      this.statusText.setAlpha(0);
+    }
 
     const syncedIds = new Set<number>();
 

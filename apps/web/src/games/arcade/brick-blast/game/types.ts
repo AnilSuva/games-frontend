@@ -2,11 +2,13 @@ import type { PowerUpType } from "../config/powerUps";
 import type { BrickDefinition } from "../levels/generator";
 import type { PlatformPlayer } from "@/games/common/startingPlayer";
 
+export type BrickBlastWinner = PlatformPlayer | "draw";
+
 export interface BrickBlastCallbacks {
   onScoreUpdate?: (score: number) => void;
   onLevelChange?: (level: number) => void;
   onGameOver?: (result: {
-    winner: PlatformPlayer;
+    winner: BrickBlastWinner;
     score: number;
     details?: Record<string, unknown>;
   }) => void;

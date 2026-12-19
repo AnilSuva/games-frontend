@@ -34,7 +34,6 @@ export const MAX_BALL_RADIUS = 13;
 export const DEFAULT_BALL_POWER = 1;
 export const MAX_BALL_POWER = 3;
 
-export const MAX_ACTIVE_BALLS = 4;
 export const POWERUP_FALL_SPEED = 120; // px/sec
 
 export const BRICK_COLS = 7;
@@ -43,7 +42,8 @@ export const BRICK_WIDTH = 42;
 export const BRICK_HEIGHT = 15;
 export const BRICK_GAP_X = 5;
 export const BRICK_GAP_Y = 5;
-export const BRICK_START_Y = 175;
+export const BRICK_START_Y =
+  (GAME_HEIGHT - BRICK_ROWS * BRICK_HEIGHT - (BRICK_ROWS - 1) * BRICK_GAP_Y) / 2;
 
 export const SPECIAL_BRICK_TARGET_RATIO = 0.06; // ~5-6% special bricks
 

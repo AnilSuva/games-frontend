@@ -170,7 +170,7 @@ export const GAME_MANIFESTS: GameManifest[] = [
     title: "Brick Blast",
     shortDescription: "Breakout-style arcade block buster.",
     description:
-      "Bounce the ball past your rival’s paddle, break armored bricks and catch power-ups. Play Brick Blast online, on one device or against a bot.",
+      "Defend against two balls, break armored bricks and catch power-ups. The first player to miss loses. Play Brick Blast online, on one device or against a bot.",
     category: "arcade",
     engine: "phaser",
     status: "available",

@@ -3,7 +3,6 @@
  */
 
 export type PowerUpType =
-  | "extra_ball"
   | "speed_up"
   | "speed_down"
   | "size_up"
@@ -19,13 +18,6 @@ export interface PowerUpDefinition {
 }
 
 export const POWER_UP_DEFINITIONS: Record<PowerUpType, PowerUpDefinition> = {
-  extra_ball: {
-    type: "extra_ball",
-    label: "Extra Ball",
-    symbol: "+●",
-    color: 0x059669, // Emerald
-    description: "Launches an additional active ball into play",
-  },
   speed_up: {
     type: "speed_up",
     label: "Speed Up",
@@ -64,7 +56,6 @@ export const POWER_UP_DEFINITIONS: Record<PowerUpType, PowerUpDefinition> = {
 };
 
 export const ALL_POWER_UP_TYPES: readonly PowerUpType[] = [
-  "extra_ball",
   "speed_up",
   "speed_down",
   "size_up",

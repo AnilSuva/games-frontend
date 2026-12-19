@@ -10,11 +10,15 @@ import {
   MIN_BALL_RADIUS,
   MAX_BALL_RADIUS,
   MAX_BALL_POWER,
-  MAX_ACTIVE_BALLS,
+  TOP_PADDLE_Y,
+  BOTTOM_PADDLE_Y,
+  PADDLE_HEIGHT,
   PADDLE_WIDTH,
   GAME_WIDTH,
+  GAME_HEIGHT,
 } from "../src/games/arcade/brick-blast/config/balance.ts";
 import { ALL_POWER_UP_TYPES } from "../src/games/arcade/brick-blast/config/powerUps.ts";
+import { createOpeningPair, getRallyOutcome } from "../src/games/arcade/brick-blast/game/rally.ts";
 import {
   BrickBlastBotController,
   clampBotTarget,
@@ -35,6 +39,25 @@ test("Bot targeting: selects the incoming ball with the shortest paddle arrival 
 
 test("Bot targeting: no active incoming ball returns null", () => {
   assert.equal(selectThreateningBall([botBall(1, { active: false }), botBall(2, { vy: 0 })], 46), null);
+});
+
+test("Both bot paddles prepare for the nearby rebound while the far ball is behind the bricks", () => {
+  const balls = [
+    botBall(1, { x: 210, y: 410, vx: 70, vy: -260 }),
+    botBall(2, { x: 150, y: 170, vx: -70, vy: 260 }),
+  ];
+  for (const difficulty of ["easy", "medium", "hard"]) {
+    for (const controlledPaddle of ["orange", "blue"]) {
+      const bot = new BrickBlastBotController({ difficulty, controlledPaddle });
+      const isOrange = controlledPaddle === "orange";
+      const paddleY = isOrange ? BOTTOM_PADDLE_Y : TOP_PADDLE_Y;
+      let x = GAME_WIDTH / 2;
+      for (let i = 0; i < 30; i++) {
+        x = bot.update(balls, x, PADDLE_WIDTH, paddleY, GAME_WIDTH, 1 / 60);
+      }
+      assert.ok(isOrange ? x > GAME_WIDTH / 2 : x < GAME_WIDTH / 2);
+    }
+  }
 });
 
 test("Bot prediction: analytically reflects off either wall, including multiple bounces", () => {
@@ -155,8 +178,8 @@ test("Game Logic: brick damage and two-hit bricks vs ball power", () => {
   assert.ok(strongHp2 <= 0, "Empowered ball shatters 2-hit brick in 1 hit");
 });
 
-test("Power-Up Logic: all 6 power-up types exist and respect balance caps", () => {
-  assert.equal(ALL_POWER_UP_TYPES.length, 6);
+test("Power-ups keep two balls in play and respect balance caps", () => {
+  assert.deepEqual(ALL_POWER_UP_TYPES, ["speed_up", "speed_down", "size_up", "size_down", "power_up"]);
 
   // Speed multiplier limits
   let speedMult = 1.0;
@@ -197,48 +220,54 @@ test("Game Logic: paddle horizontal bounds are strictly constrained", () => {
   assert.equal(clamp(GAME_WIDTH / 2), GAME_WIDTH / 2);
 });
 
-test("Loss Condition: multi-ball rule only triggers loss when final ball is lost", () => {
-  assert.equal(MAX_ACTIVE_BALLS, 4);
-  const activeBalls = [{ id: 1, active: true }, { id: 2, active: true }];
-
-  // First ball escapes
-  activeBalls[0].active = false;
-  const remaining1 = activeBalls.filter((b) => b.active);
-  const isLoss1 = remaining1.length === 0;
-  assert.equal(isLoss1, false, "Losing 1 ball with active balls remaining is NOT a match loss");
-
-  // Second ball escapes
-  activeBalls[1].active = false;
-  const remaining2 = activeBalls.filter((b) => b.active);
-  const isLoss2 = remaining2.length === 0;
-  assert.equal(isLoss2, true, "Match loss occurs when the final active ball escapes");
-});
-
-test("2-Player Paddles: Player 1 (Orange) is bottom and Player 2 (Blue) is top", () => {
-  // Top paddle (Blue) is near y = 46, bottom paddle (Orange) is near y = 534
-  const topY = 46;
-  const bottomY = 534;
-  assert.ok(topY < GAME_WIDTH / 2, "Blue paddle must be situated at top of arena");
-  assert.ok(bottomY > GAME_WIDTH / 2, "Orange paddle must be situated at bottom of arena");
-  assert.ok(bottomY > topY, "Orange paddle is strictly lower than Blue paddle");
-});
-
-test("Serve Rotation: levels alternate serving player (L1: Orange, L2: Blue, etc.)", () => {
-  let starter = "orange";
-  const serves = [];
-  for (let lvl = 1; lvl <= 6; lvl++) {
-    serves.push(starter);
-    starter = starter === "orange" ? "blue" : "orange";
+test("Each level serves a mirrored pair with equal time to defend both sides", () => {
+  for (let level = 1; level <= TEMPLATES.length; level++) {
+    const rows = generateLevel(level).bricks.map((brick) => brick.y);
+    assert.equal(Math.min(...rows) - TOP_PADDLE_Y, BOTTOM_PADDLE_Y - Math.max(...rows));
+    for (const servingRight of ["orange", "blue"]) {
+      const balls = createOpeningPair(level, servingRight);
+      assert.equal(balls.length, 2);
+      const [orange, blue] = balls;
+      assert.ok(orange.y < BOTTOM_PADDLE_Y && orange.y > Math.max(...rows));
+      assert.ok(blue.y > TOP_PADDLE_Y && blue.y < Math.min(...rows));
+      assert.equal(orange.y + blue.y, GAME_HEIGHT);
+      assert.equal(orange.vx, -blue.vx);
+      assert.equal(orange.vx > 0, servingRight === "orange");
+      assert.ok(orange.vy < 0);
+      assert.equal(orange.vy, -blue.vy);
+      assert.ok(Math.abs(Math.hypot(orange.vx, orange.vy) - getLevelBaseSpeed(level)) < 1e-6);
+    }
   }
-
-  assert.deepEqual(serves, ["orange", "blue", "orange", "blue", "orange", "blue"]);
 });
 
-test("Loss Condition: opposite player wins when ball breaches a defense", () => {
-  const determineWinner = (escapeSide) => (escapeSide === "bottom" ? "blue" : "orange");
+test("Missing either ball loses immediately, including a ball served from your own side", () => {
+  for (const id of [1, 2]) {
+    const stillPlaying = botBall(3 - id);
+    const missedTop = botBall(id, { y: TOP_PADDLE_Y - 12, vy: -200 });
+    const missedBottom = botBall(id, { y: BOTTOM_PADDLE_Y + 12, vy: 200 });
+    assert.equal(getRallyOutcome([stillPlaying, missedTop]), "orange");
+    assert.equal(getRallyOutcome([missedBottom, stillPlaying]), "blue");
+    assert.equal(getRallyOutcome([{ ...missedTop, active: false }, stillPlaying]), null);
+  }
+});
 
-  assert.equal(determineWinner("bottom"), "blue", "When ball escapes bottom (Orange defense), Blue wins");
-  assert.equal(determineWinner("top"), "orange", "When ball escapes top (Blue defense), Orange wins");
+test("A ball still touching the paddle can be saved, even after a size change", () => {
+  for (const radius of [MIN_BALL_RADIUS, MAX_BALL_RADIUS]) {
+    const y = TOP_PADDLE_Y - PADDLE_HEIGHT / 2 - radius;
+    const ball = botBall(1, { y, radius });
+    assert.equal(getRallyOutcome([ball, botBall(2)]), null);
+    assert.equal(getRallyOutcome([{ ...ball, y: y - 0.1 }, botBall(2)]), "orange");
+  }
+});
+
+test("Two misses in one frame use crossing time, with a draw only for simultaneous misses", () => {
+  const top = botBall(1, { y: TOP_PADDLE_Y - 13, vy: -200 }); // 10 ms past Blue
+  const bottom = botBall(2, { y: BOTTOM_PADDLE_Y + 14, vy: 400 }); // 7.5 ms past Orange
+  assert.equal(getRallyOutcome([top, bottom]), "orange");
+  assert.equal(getRallyOutcome([bottom, top]), "orange");
+  assert.equal(getRallyOutcome([top, { ...bottom, vy: 200 }]), "blue");
+  assert.equal(getRallyOutcome([top, { ...bottom, vy: 300 }]), "draw");
+  assert.equal(getRallyOutcome([top, { ...top, id: 2 }]), "orange");
 });
 
 test("Brick Destruction: HP reaches 0 immediately destroys display object and removes from active bricks", () => {

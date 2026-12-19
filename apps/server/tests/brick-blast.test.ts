@@ -14,6 +14,30 @@ import type {
   SessionReadyPayload,
 } from "../src/types/index.js";
 import type { BrickBlastGameState } from "../src/games/brick-blast/types.js";
+import { BrickBlastAdapter } from "../src/games/brick-blast/BrickBlastAdapter.js";
+
+test("The host settles simultaneous misses as a draw and both players can rematch", () => {
+  const game = new BrickBlastAdapter();
+  const state = game.createInitialState({ hostPlayerId: "host", guestPlayerId: "guest" });
+  const draw = { type: "EVENT", event: "game_over", data: { winner: "draw", score: 40 } } as const;
+  assert.equal(game.validateAction(state, draw, "guest").valid, false);
+  assert.equal(game.validateAction(state, { ...draw, data: {} }, "host").valid, false);
+  assert.equal(game.validateAction(state, draw, "host").valid, true);
+  const { nextState: finished, events } = game.applyAction(state, draw, "host");
+  assert.equal(finished.status, "draw");
+  assert.equal(finished.winner, "draw");
+  assert.equal(finished.resultReason, "draw");
+  assert.deepEqual(events, [{ type: "game_event", event: "game_over", data: draw.data }]);
+  assert.equal(game.validateAction(finished, draw, "host").valid, false);
+
+  const rematch = { type: "REMATCH" } as const;
+  assert.equal(game.validateAction(finished, rematch, "guest").valid, true);
+  const waiting = game.applyAction(finished, rematch, "guest").nextState;
+  assert.equal(game.validateAction(waiting, rematch, "host").valid, true);
+  const restarted = game.applyAction(waiting, rematch, "host").nextState;
+  assert.equal(restarted.status, "in_progress");
+  assert.equal(restarted.winner, null);
+});
 
 function createWsClient(url: string, origin = "http://localhost:3000"): Promise<WebSocket> {
   return new Promise((resolve, reject) => {

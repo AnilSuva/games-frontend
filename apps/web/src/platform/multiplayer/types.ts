@@ -114,15 +114,15 @@ export interface BrickBlastScore {
 }
 
 export interface OnlineBrickBlastState {
-  status: "waiting" | "in_progress" | "won" | "abandoned";
+  status: "waiting" | "in_progress" | "won" | "draw" | "abandoned";
   currentLevel: number;
   startingPlayer: BrickBlastPlayer;
   serverPlayer: BrickBlastPlayer;
   scores: BrickBlastScore;
-  winner: BrickBlastPlayer | null;
+  winner: BrickBlastPlayer | "draw" | null;
   playerRoles: Record<string, BrickBlastPlayer>;
   rematchRequests: string[];
-  resultReason?: "win" | "disconnect_forfeit";
+  resultReason?: "win" | "draw" | "disconnect_forfeit";
   disconnectGraceExpiresAt?: number | null;
   disconnectedPlayerId?: string | null;
   matchStartTime?: number;

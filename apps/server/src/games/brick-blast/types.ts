@@ -1,6 +1,6 @@
 export type PlatformPlayer = "orange" | "blue";
 
-export type BrickBlastStatus = "waiting" | "in_progress" | "won" | "abandoned";
+export type BrickBlastStatus = "waiting" | "in_progress" | "won" | "draw" | "abandoned";
 
 export interface BrickBlastScore {
   orange: number;
@@ -13,10 +13,10 @@ export interface BrickBlastGameState {
   startingPlayer: PlatformPlayer;
   serverPlayer: PlatformPlayer;
   scores: BrickBlastScore;
-  winner: PlatformPlayer | null;
+  winner: PlatformPlayer | "draw" | null;
   playerRoles: Record<string, PlatformPlayer>; // playerId -> "orange" | "blue"
   rematchRequests: string[];
-  resultReason?: "win" | "disconnect_forfeit";
+  resultReason?: "win" | "draw" | "disconnect_forfeit";
   disconnectGraceExpiresAt?: number | null;
   disconnectedPlayerId?: string | null;
   matchStartTime?: number;

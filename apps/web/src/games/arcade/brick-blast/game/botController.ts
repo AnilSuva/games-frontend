@@ -1,5 +1,6 @@
 import type { Ball } from "./types";
 import type { PlatformPlayer } from "@/games/common/startingPlayer";
+import { GAME_HEIGHT, PADDLE_HEIGHT } from "../config/balance";
 
 export type BotDifficulty = "easy" | "medium" | "hard";
 
@@ -52,13 +53,13 @@ export function getBallTimeToPaddle(
   if (paddleSide === "orange") {
     // Bottom paddle (Host side): Ball must be moving downward (vy > 0)
     if (ball.vy <= 0) return Number.POSITIVE_INFINITY;
-    const contactY = paddleY - 5 - ball.radius;
+    const contactY = paddleY - PADDLE_HEIGHT / 2 - ball.radius;
     const time = (contactY - ball.y) / ball.vy;
     return time >= 0 ? time : Number.POSITIVE_INFINITY;
   } else {
     // Top paddle (Guest side): Ball must be moving upward (vy < 0)
     if (ball.vy >= 0) return Number.POSITIVE_INFINITY;
-    const contactY = paddleY + 5 + ball.radius;
+    const contactY = paddleY + PADDLE_HEIGHT / 2 + ball.radius;
     const time = (ball.y - contactY) / -ball.vy;
     return time >= 0 ? time : Number.POSITIVE_INFINITY;
   }
@@ -152,6 +153,19 @@ export class BrickBlastBotController {
 
   private chooseTarget(balls: Ball[], paddleWidth: number, paddleY: number, gameWidth: number): void {
     const target = selectThreateningBall(balls, paddleY, this.controlledPaddle);
+    // A shot across the bricks can reverse before crossing midfield. Stay near
+    // the ball on our side until an incoming shot reaches our half.
+    const midY = GAME_HEIGHT / 2;
+    const side = this.controlledPaddle === "orange" ? 1 : -1;
+    if (!target || (target.y - midY) * side < 0) {
+      for (const ball of balls) {
+        if (ball.active && (ball.y - midY) * side > 0 && ball.vy * side < 0) {
+          this.targetId = -1;
+          this.targetX = clampBotTarget(ball.x, paddleWidth, gameWidth);
+          return;
+        }
+      }
+    }
     if (!target) {
       this.targetId = -1;
       this.targetX = clampBotTarget(gameWidth / 2, paddleWidth, gameWidth);

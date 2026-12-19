@@ -116,14 +116,14 @@ export const GAME_HOW_TO_PLAY: Record<string, GameHowToPlayGuide> = {
     gameId: "brick-blast",
     related: ["ping-pong", "dodge-arena"],
     tagline:
-      "Deflect high-speed balls off your paddle, shatter brick formations, and push past your rival's goal line.",
+      "Two balls, one paddle each. Defend your side and send either ball past your rival.",
     rules: [
-      "Protect your side of the arena while bouncing balls to break bricks and score past your opponent's paddle.",
-      "Two-hit armored bricks crack on first contact and shatter on the second strike.",
-      "Catch falling power-ups like Multi-Ball, Wide Paddle, and Power Shot to overwhelm your rival's defense.",
+      "Both paddles launch a ball at the same time. Return every ball that comes your way.",
+      "Miss either ball and you lose the match. If both players miss at the same instant, it’s a draw.",
+      "Break all the bricks to advance. Armored bricks take two hits, and power-ups affect both balls.",
     ],
     controls:
-      "Drag anywhere in your half on touchscreens, or use Mouse / Left-Right Arrows / A & D on desktop.",
+      "Drag in your half to move. On a shared keyboard, Orange uses A and D, and Blue uses the left and right arrows.",
     proTip:
       "Strike the ball near the outer edges of your paddle to create sharp angled bank shots around central brick walls.",
   },

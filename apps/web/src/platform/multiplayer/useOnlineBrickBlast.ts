@@ -139,7 +139,7 @@ export function useOnlineBrickBlast() {
   // Synchronize game over state with connectionState
   useEffect(() => {
     if (gameState) {
-      if (gameState.status === "won") {
+      if (gameState.status === "won" || gameState.status === "draw") {
         setConnectionState("game_over");
       } else if (
         gameState.status === "in_progress" &&
@@ -287,14 +287,15 @@ export function useOnlineBrickBlast() {
     !isMatchPaused &&
     (multiplayer.opponentPlayer?.connected ?? true);
 
-  const winner: BrickBlastPlayer | null = gameState?.winner ?? null;
+  const winner = gameState?.winner ?? null;
   const isGameOver = Boolean(
     gameState?.status === "won" ||
+      gameState?.status === "draw" ||
       gameState?.status === "abandoned" ||
       multiplayer.connectionState === "game_over"
   );
   const isWinner = Boolean(myRole && winner === myRole);
-  const isLoser = Boolean(myRole && winner && winner !== myRole);
+  const isLoser = Boolean(myRole && winner && winner !== "draw" && winner !== myRole);
 
   const hasRequestedRematch = Boolean(
     multiplayer.myPlayerId &&
