@@ -123,12 +123,10 @@ export interface RotatorProfileConfig {
 const DEG2RAD = Math.PI / 180;
 
 /**
- * Authentic rotation profiles extracted from KnifeHitController raw MonoBehaviour in base.apk:
- * - easyRotation: [120 deg/s for 4.0s, -120 deg/s for 4.0s], transition: 1.5s
- * - mediumRotation: [150 deg/s for 4.0s, -150 deg/s for 4.0s], transition: 0.5s
- * - hardRotation: 8 steps with pauses and sudden directional cuts, transition: 0.5s
+ * Authentic baseline profiles (easy/medium/hard) plus expanded rhythmic patterns
+ * for varied Knife Thrower levels.
  */
-export const ROTATION_PROFILES: Record<"easy" | "medium" | "hard", RotatorProfileConfig> = {
+export const ROTATION_PROFILES = {
   easy: {
     steps: [
       { speed: 120 * DEG2RAD, duration: 4.0 },
@@ -156,40 +154,131 @@ export const ROTATION_PROFILES: Record<"easy" | "medium" | "hard", RotatorProfil
     ],
     transitionDuration: 0.5,
   },
-};
+  steadySlow: {
+    steps: [
+      { speed: 105 * DEG2RAD, duration: 3.5 },
+      { speed: -105 * DEG2RAD, duration: 3.5 },
+    ],
+    transitionDuration: 1.2,
+  },
+  pendulum: {
+    steps: [
+      { speed: 135 * DEG2RAD, duration: 2.2 },
+      { speed: 0, duration: 0.22 },
+      { speed: -135 * DEG2RAD, duration: 2.2 },
+      { speed: 0, duration: 0.22 },
+    ],
+    transitionDuration: 0.65,
+  },
+  pulse: {
+    steps: [
+      { speed: 95 * DEG2RAD, duration: 1.0 },
+      { speed: 180 * DEG2RAD, duration: 1.2 },
+      { speed: 95 * DEG2RAD, duration: 1.0 },
+      { speed: -170 * DEG2RAD, duration: 1.5 },
+    ],
+    transitionDuration: 0.45,
+  },
+  stutter: {
+    steps: [
+      { speed: 155 * DEG2RAD, duration: 1.1 },
+      { speed: 0, duration: 0.35 },
+      { speed: 155 * DEG2RAD, duration: 1.1 },
+      { speed: -155 * DEG2RAD, duration: 1.4 },
+      { speed: 0, duration: 0.32 },
+    ],
+    transitionDuration: 0.4,
+  },
+  accelerate: {
+    steps: [
+      { speed: 100 * DEG2RAD, duration: 1.0 },
+      { speed: 150 * DEG2RAD, duration: 1.1 },
+      { speed: 200 * DEG2RAD, duration: 1.2 },
+      { speed: -165 * DEG2RAD, duration: 1.6 },
+    ],
+    transitionDuration: 0.5,
+  },
+  whiplash: {
+    steps: [
+      { speed: 170 * DEG2RAD, duration: 1.4 },
+      { speed: -170 * DEG2RAD, duration: 1.4 },
+      { speed: 195 * DEG2RAD, duration: 1.1 },
+      { speed: -145 * DEG2RAD, duration: 1.3 },
+    ],
+    transitionDuration: 0.38,
+  },
+  turbulent: {
+    steps: [
+      { speed: 185 * DEG2RAD, duration: 1.2 },
+      { speed: -120 * DEG2RAD, duration: 0.8 },
+      { speed: 205 * DEG2RAD, duration: 1.4 },
+      { speed: 0, duration: 0.22 },
+      { speed: -185 * DEG2RAD, duration: 1.5 },
+    ],
+    transitionDuration: 0.35,
+  },
+  sprint: {
+    steps: [
+      { speed: 195 * DEG2RAD, duration: 3.0 },
+      { speed: -195 * DEG2RAD, duration: 3.0 },
+    ],
+    transitionDuration: 0.45,
+  },
+  mirage: {
+    steps: [
+      { speed: 160 * DEG2RAD, duration: 1.5 },
+      { speed: 0, duration: 0.28 },
+      { speed: 175 * DEG2RAD, duration: 0.9 },
+      { speed: -185 * DEG2RAD, duration: 1.7 },
+      { speed: 0, duration: 0.25 },
+    ],
+    transitionDuration: 0.4,
+  },
+} as const satisfies Record<string, RotatorProfileConfig>;
+
+export type RotationProfileId = keyof typeof ROTATION_PROFILES;
 
 /**
  * Controller for the central rotating trunk.
- * Reproduces the authentic rotation profiles and step routines from base.apk Rotator.
+ * Reproduces the authentic rotation profiles and expanded dynamic step routines.
  */
 export class TrunkRotator {
-  private profileName: "easy" | "medium" | "hard" = "easy";
+  private profileName: RotationProfileId = "easy";
   private profile: RotatorProfileConfig = ROTATION_PROFILES.easy;
+  private directionMultiplier: 1 | -1 = 1;
   private currentStepIndex = 0;
   private stepTimer = 0;
   private currentSpeed = 0;
 
-  constructor(profile: "easy" | "medium" | "hard" = "easy") {
-    this.reset(profile);
+  constructor(profile: RotationProfileId = "easy", directionMultiplier: 1 | -1 = 1) {
+    this.reset(profile, directionMultiplier);
   }
 
-  public reset(profile: "easy" | "medium" | "hard" = this.profileName): void {
+  public reset(
+    profile: RotationProfileId = this.profileName,
+    directionMultiplier: 1 | -1 = 1
+  ): void {
     this.profileName = profile;
+    this.directionMultiplier = directionMultiplier;
     this.profile = ROTATION_PROFILES[profile] ?? ROTATION_PROFILES.easy;
     this.currentStepIndex = 0;
     this.stepTimer = 0;
-    this.currentSpeed = this.profile.steps[0]?.speed ?? 2.0;
+    this.currentSpeed = (this.profile.steps[0]?.speed ?? 2.0) * this.directionMultiplier;
   }
 
-  public setProfile(profile: "easy" | "medium" | "hard"): void {
-    if (this.profileName === profile) return;
+  public setProfile(
+    profile: RotationProfileId,
+    directionMultiplier: 1 | -1 = this.directionMultiplier
+  ): void {
+    if (this.profileName === profile && this.directionMultiplier === directionMultiplier) return;
     this.profileName = profile;
+    this.directionMultiplier = directionMultiplier;
     this.profile = ROTATION_PROFILES[profile] ?? ROTATION_PROFILES.easy;
     this.currentStepIndex = 0;
     this.stepTimer = 0;
   }
 
-  public getProfileName(): "easy" | "medium" | "hard" {
+  public getProfileName(): RotationProfileId {
     return this.profileName;
   }
 
@@ -205,7 +294,7 @@ export class TrunkRotator {
     this.stepTimer += deltaSec;
 
     // Smooth transition toward target step speed
-    const targetSpeed = currentStep.speed;
+    const targetSpeed = currentStep.speed * this.directionMultiplier;
     const transitionRate =
       this.profile.transitionDuration > 0
         ? deltaSec / this.profile.transitionDuration

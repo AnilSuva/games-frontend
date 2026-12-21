@@ -6,6 +6,7 @@
 
 export const GAME_WIDTH = 360;
 export const GAME_HEIGHT = 580;
+export const RENDER_SCALE = 3;
 
 // Central Rotating Trunk geometry
 export const TRUNK_CENTER_X = 180;
@@ -118,8 +119,8 @@ export const KNIVES_EASY = 5;
 export const KNIVES_MEDIUM = 6;
 export const KNIVES_HARD = 7;
 
-// Match win condition
-export const WINNING_SCORE = 5;
+// Match win condition (3 hits / opponent errors to win)
+export const WINNING_SCORE = 3;
 
 // Delays & Pacing (matching 0.05s respawn and 0.50s reset from base.apk)
 export const RESPAWN_COOLDOWN_MS = 60;

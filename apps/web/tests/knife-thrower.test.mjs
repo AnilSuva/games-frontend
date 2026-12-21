@@ -28,6 +28,12 @@ import {
   BOT_TARGET_SETS,
 } from "../src/games/arcade/knife-thrower/config/constants.ts";
 import {
+  KNIFE_THROWER_LEVELS,
+  createShuffledLevelDeck,
+  getLevelCapacity,
+  getLevelPoolForMode,
+} from "../src/games/arcade/knife-thrower/config/levels.ts";
+import {
   normalizeAngle,
   angularDistance,
   calculateHitAngle,
@@ -62,7 +68,7 @@ test("Knife Thrower 2-Player Config & Layout: verifies 360x580 mobile viewport a
 
   // High-speed snappy flight
   assert.equal(KNIFE_SPEED, 1450);
-  assert.equal(WINNING_SCORE, 5);
+  assert.equal(WINNING_SCORE, 3);
   assert.equal(KNIVES_PVP, 7);
   assert.equal(KNIVES_EASY, 5);
   assert.equal(KNIVES_MEDIUM, 6);
@@ -130,8 +136,10 @@ test("Knife Thrower Round Rules: clashing awards round win to the opponent", () 
   assert.equal(scores.blue, 1);
   assert.equal(scores.orange, 1);
 
-  // First to 5 wins match
-  scores.orange = 5;
+  // First to 3 wins match (3 knife clashes = loss)
+  scores.orange = 2;
+  assert.equal(scores.orange >= WINNING_SCORE || scores.blue >= WINNING_SCORE, false);
+  scores.orange = 3;
   const isMatchOver = scores.orange >= WINNING_SCORE || scores.blue >= WINNING_SCORE;
   assert.equal(isMatchOver, true);
 });
@@ -410,4 +418,92 @@ test("Knife Thrower Collision Against Pre-embedded Obstacle Knives: clashes trig
 
   // Player throws knife landing at North (angle 3*PI/2 = ~4.71, delta to 0 and PI is ~1.57 > threshold) -> SAFE!
   assert.equal(isAngleClashing((Math.PI * 3) / 2, obstacleKnifeAngles, threshold), false);
+});
+
+test("Knife Thrower Expanded Levels: 18 distinct, geometrically fair levels with varied profiles", () => {
+  assert.ok(KNIFE_THROWER_LEVELS.length >= 18, "Should provide at least 18 distinct levels");
+
+  const ids = new Set();
+  const names = new Set();
+  const profilesUsed = new Set();
+
+  for (const level of KNIFE_THROWER_LEVELS) {
+    assert.equal(ids.has(level.id), false, `Duplicate level id ${level.id}`);
+    assert.equal(names.has(level.name), false, `Duplicate level name ${level.name}`);
+    ids.add(level.id);
+    names.add(level.name);
+
+    assert.ok(level.rotationProfile in ROTATION_PROFILES, `Unknown rotation profile ${level.rotationProfile}`);
+    profilesUsed.add(level.rotationProfile);
+
+    // Every obstacle pair must be cleanly separated above clash threshold
+    const rads = level.obstacleAnglesDeg.map((d) => (d * Math.PI) / 180);
+    for (let i = 0; i < rads.length; i++) {
+      for (let j = i + 1; j < rads.length; j++) {
+        assert.ok(
+          angularDistance(rads[i], rads[j]) >= KNIFE_CLASH_ANGLE_THRESHOLD * 1.5,
+          `Level ${level.id} (${level.name}) has obstacles too close together`
+        );
+      }
+    }
+
+    // Total knives from both players must physically fit inside the open trunk sectors
+    const capacity = getLevelCapacity(level.obstacleAnglesDeg);
+    assert.ok(
+      capacity >= level.playerKnives * 2,
+      `Level ${level.id} (${level.name}) capacity ${capacity} must fit ${level.playerKnives * 2} player knives`
+    );
+  }
+
+  assert.ok(profilesUsed.size >= 8, `Expected broad rotation variety across levels (found ${profilesUsed.size})`);
+});
+
+test("Knife Thrower Randomized Level Deck: every mode has many levels and randomizes start without fixed order", () => {
+  assert.ok(getLevelPoolForMode("1v1", "medium").length >= 18);
+  assert.ok(getLevelPoolForMode("bot", "easy").length >= 10);
+  assert.ok(getLevelPoolForMode("bot", "medium").length >= 15);
+  assert.ok(getLevelPoolForMode("bot", "hard").length >= 18);
+
+  // Verify multiple distinct starting levels appear across random runs
+  const startIds = new Set();
+  for (let i = 0; i < 40; i++) {
+    const deck = createShuffledLevelDeck("1v1", "medium");
+    assert.equal(deck.length, KNIFE_THROWER_LEVELS.length);
+    const uniqueDeckIds = new Set(deck.map((l) => l.id));
+    assert.equal(uniqueDeckIds.size, deck.length, "Deck must contain each pool level once per cycle");
+    startIds.add(deck[0].id);
+  }
+  assert.ok(startIds.size >= 6, `Expected randomized starting levels across runs (saw ${startIds.size})`);
+
+  // Verify avoidFirstLevelId prevents starting on the same level twice on restart
+  for (const avoidId of [1, 7, 14, 18]) {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const restartedDeck = createShuffledLevelDeck("1v1", "medium", Math.random, avoidId);
+      assert.notEqual(
+        restartedDeck[0].id,
+        avoidId,
+        `Restarting should avoid starting on level ${avoidId}`
+      );
+    }
+  }
+});
+
+test("Knife Thrower Extended Rotation Profiles: all profiles animate and support reversed spin direction", () => {
+  for (const profileId of Object.keys(ROTATION_PROFILES)) {
+    const forward = new TrunkRotator(profileId, 1);
+    const reversed = new TrunkRotator(profileId, -1);
+
+    let forwardSum = 0;
+    let reversedSum = 0;
+    for (let i = 0; i < 20; i++) {
+      forwardSum += forward.update(0.016);
+      reversedSum += reversed.update(0.016);
+    }
+
+    assert.ok(Math.abs(forwardSum) > 0.1, `Profile ${profileId} must rotate trunk`);
+    assert.ok(
+      Math.abs(forwardSum + reversedSum) < 1e-6,
+      `Profile ${profileId} reversed spin multiplier must mirror forward delta`
+    );
+  }
 });

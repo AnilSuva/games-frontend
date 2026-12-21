@@ -998,8 +998,42 @@ button:disabled, [role="button"][aria-disabled="true"] {
   }
 }
 
+/* ── Knife Thrower GPU Animations ── */
+.kt-pop-a {
+  animation: ktPopA 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform;
+}
+.kt-pop-b {
+  animation: ktPopB 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform;
+}
+@keyframes ktPopA {
+  0% {
+    transform: scale(1);
+  }
+  42% {
+    transform: scale(1.14);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes ktPopB {
+  0% {
+    transform: scale(1);
+  }
+  42% {
+    transform: scale(1.14);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .catalog-grid-enter,
+  .kt-pop-a,
+  .kt-pop-b,
   .dodge-card-enter,
   .dodge-countdown-pop,
   .dodge-countdown-ring,

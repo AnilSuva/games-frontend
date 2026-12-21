@@ -18,6 +18,14 @@ export interface KnifeThrowerInventory {
   blue: number;
 }
 
+export interface KnifeLevelInfo {
+  id: number;
+  name: string;
+  tier: "easy" | "medium" | "hard";
+  roundNumber: number;
+  totalLevels: number;
+}
+
 export interface KnifeThrowerCallbacks {
   onScoreChange?: (scores: KnifeThrowerScore) => void;
   onGameOver?: (result: {
@@ -27,7 +35,7 @@ export interface KnifeThrowerCallbacks {
   onKnifeInventoryChange?: (inventory: KnifeThrowerInventory, maxKnives?: number) => void;
   onRoundResult?: (winner: PlayerRole | "tie") => void;
   onLifecycleChange?: (state: "playing" | "finished") => void;
-  onSetChange?: (setIndex: number) => void;
+  onSetChange?: (setIndex: number, levelInfo?: KnifeLevelInfo) => void;
 }
 
 export interface KnifeThrowerInitData {
