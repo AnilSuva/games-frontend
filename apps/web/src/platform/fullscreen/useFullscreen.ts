@@ -8,6 +8,7 @@ import {
   getWasManuallyExited,
   isCurrentlyFullscreen,
   isFullscreenSupported,
+  isMobileFullscreenEligible,
   resetManualFullscreenExit,
   syncFullscreenChangeExit,
   toggleFullscreen,
@@ -122,6 +123,10 @@ export function useGameFullscreenLifecycle(
         return;
       }
 
+      if (!isMobileFullscreenEligible()) {
+        return;
+      }
+
       active = false;
       targetEl.removeEventListener("pointerdown", handleFirstPointerDown, { capture: true });
 
@@ -130,7 +135,7 @@ export function useGameFullscreenLifecycle(
       }
     };
 
-    if (!isCurrentlyFullscreen() && !getWasManuallyExited()) {
+    if (isMobileFullscreenEligible() && !isCurrentlyFullscreen() && !getWasManuallyExited()) {
       targetEl.addEventListener("pointerdown", handleFirstPointerDown, {
         capture: true,
         passive: true,

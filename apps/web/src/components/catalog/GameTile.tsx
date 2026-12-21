@@ -4,10 +4,7 @@ import Link from "next/link";
 import type { GameMetadata } from "@/platform/registry/types";
 import { soundManager } from "@/platform/audio";
 import { haptics } from "@/platform/haptics/haptics";
-import {
-  enterFullscreen,
-  resetManualFullscreenExit,
-} from "@/platform/fullscreen/fullscreenManager";
+import { enterAutoFullscreen } from "@/platform/fullscreen/fullscreenManager";
 import { TapRippleLayer } from "@/components/game-ui/tactile/TactileSurface";
 import { useTapRipple } from "@/components/game-ui/tactile/useTapRipple";
 import { getGameModeBadges } from "./catalogFilters";
@@ -76,8 +73,7 @@ export function GameTile({ game, className = "" }: GameTileProps) {
       }}
       onClick={() => {
         soundManager.play("buttonClick");
-        resetManualFullscreenExit();
-        void enterFullscreen();
+        void enterAutoFullscreen();
       }}
       className={`catalog-cartridge group relative overflow-hidden flex flex-col items-center justify-between p-2.5 sm:p-3 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1c1917] ${className}`.trim()}
     >

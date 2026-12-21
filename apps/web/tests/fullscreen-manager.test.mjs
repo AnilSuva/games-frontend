@@ -1,16 +1,69 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  enterAutoFullscreen,
   enterFullscreen,
   enterFullscreenIfAllowed,
   exitFullscreen,
   getWasManuallyExited,
   isCurrentlyFullscreen,
   isFullscreenSupported,
+  isMobileFullscreenEligible,
   resetManualFullscreenExit,
   syncFullscreenChangeExit,
   toggleFullscreen,
 } from "../src/platform/fullscreen/fullscreenManager.ts";
+
+function installMockWindow(mockWin) {
+  const prevWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const prevNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+
+  Object.defineProperty(globalThis, "window", {
+    value: mockWin,
+    configurable: true,
+    writable: true,
+  });
+
+  if (mockWin && "navigator" in mockWin) {
+    Object.defineProperty(globalThis, "navigator", {
+      value: mockWin.navigator,
+      configurable: true,
+      writable: true,
+    });
+  }
+
+  return () => {
+    if (prevWindow) {
+      Object.defineProperty(globalThis, "window", prevWindow);
+    } else {
+      delete globalThis.window;
+    }
+    if (prevNavigator) {
+      Object.defineProperty(globalThis, "navigator", prevNavigator);
+    } else {
+      delete globalThis.navigator;
+    }
+  };
+}
+
+function createMockViewportWindow({
+  innerWidth,
+  innerHeight,
+  pointerCoarse = false,
+  pointerFine = true,
+  maxTouchPoints = 0,
+}) {
+  return {
+    innerWidth,
+    innerHeight,
+    navigator: { maxTouchPoints },
+    matchMedia(query) {
+      if (query === "(pointer: coarse)") return { matches: pointerCoarse };
+      if (query === "(pointer: fine)") return { matches: pointerFine };
+      return { matches: false };
+    },
+  };
+}
 
 function installMockDocument(mockDoc) {
   const previousDescriptor = Object.getOwnPropertyDescriptor(globalThis, "document");
@@ -51,7 +104,17 @@ test("FullscreenManager: iOS Safari / restricted environment returns false clean
     fullscreenElement: null,
   };
   const restore = installMockDocument(mockDoc);
+  const restoreWin = installMockWindow(
+    createMockViewportWindow({
+      innerWidth: 390,
+      innerHeight: 844,
+      pointerCoarse: true,
+      pointerFine: false,
+      maxTouchPoints: 5,
+    })
+  );
   t.after(() => {
+    restoreWin();
     restore();
     resetManualFullscreenExit();
   });
@@ -85,7 +148,17 @@ test("FullscreenManager: invokes requestFullscreen({ navigationUI: 'hide' }) and
     },
   };
   const restore = installMockDocument(mockDoc);
+  const restoreWin = installMockWindow(
+    createMockViewportWindow({
+      innerWidth: 390,
+      innerHeight: 844,
+      pointerCoarse: true,
+      pointerFine: false,
+      maxTouchPoints: 5,
+    })
+  );
   t.after(() => {
+    restoreWin();
     restore();
     resetManualFullscreenExit();
   });
@@ -129,7 +202,17 @@ test("FullscreenManager: supports webkit fallback and catches rejected promises 
     },
   };
   const restore = installMockDocument(mockDoc);
+  const restoreWin = installMockWindow(
+    createMockViewportWindow({
+      innerWidth: 390,
+      innerHeight: 844,
+      pointerCoarse: true,
+      pointerFine: false,
+      maxTouchPoints: 5,
+    })
+  );
   t.after(() => {
+    restoreWin();
     restore();
     resetManualFullscreenExit();
   });
@@ -166,7 +249,17 @@ test("FullscreenManager: wasManuallyExited blocks auto re-entry and resets clean
     },
   };
   const restore = installMockDocument(mockDoc);
+  const restoreWin = installMockWindow(
+    createMockViewportWindow({
+      innerWidth: 390,
+      innerHeight: 844,
+      pointerCoarse: true,
+      pointerFine: false,
+      maxTouchPoints: 5,
+    })
+  );
   t.after(() => {
+    restoreWin();
     restore();
     resetManualFullscreenExit();
   });
@@ -205,4 +298,119 @@ test("FullscreenManager: wasManuallyExited blocks auto re-entry and resets clean
   assert.equal(await exitFullscreen({ manual: false }), true);
   assert.equal(syncFullscreenChangeExit(true), false);
   assert.equal(getWasManuallyExited(), false);
+});
+
+test("FullscreenManager: auto fullscreen runs only on mobile phones, never desktop or tablet", async (t) => {
+  let enterCount = 0;
+  const docEl = {
+    requestFullscreen() {
+      enterCount += 1;
+      mockDoc.fullscreenElement = docEl;
+      return Promise.resolve();
+    },
+  };
+  const mockDoc = {
+    fullscreenEnabled: true,
+    fullscreenElement: null,
+    documentElement: docEl,
+    exitFullscreen() {
+      mockDoc.fullscreenElement = null;
+      return Promise.resolve();
+    },
+  };
+  const restoreDoc = installMockDocument(mockDoc);
+  let restoreWin = installMockWindow(undefined);
+  t.after(() => {
+    restoreWin();
+    restoreDoc();
+    resetManualFullscreenExit();
+  });
+
+  // SSR / missing window must skip auto fullscreen cleanly
+  assert.equal(isMobileFullscreenEligible(), false);
+  assert.equal(await enterAutoFullscreen(), false);
+  assert.equal(await enterFullscreenIfAllowed(), false);
+  assert.equal(enterCount, 0);
+
+  // Mobile portrait (e.g. phone 390x844): auto fullscreen enabled
+  restoreWin();
+  restoreWin = installMockWindow(
+    createMockViewportWindow({
+      innerWidth: 390,
+      innerHeight: 844,
+      pointerCoarse: true,
+      pointerFine: false,
+      maxTouchPoints: 5,
+    })
+  );
+  assert.equal(isMobileFullscreenEligible(), true);
+  assert.equal(await enterAutoFullscreen(), true);
+  assert.equal(enterCount, 1);
+
+  // Mobile landscape (e.g. phone 844x390): auto fullscreen enabled
+  mockDoc.fullscreenElement = null;
+  restoreWin();
+  restoreWin = installMockWindow(
+    createMockViewportWindow({
+      innerWidth: 844,
+      innerHeight: 390,
+      pointerCoarse: true,
+      pointerFine: false,
+      maxTouchPoints: 5,
+    })
+  );
+  assert.equal(isMobileFullscreenEligible(), true);
+  assert.equal(await enterFullscreenIfAllowed(), true);
+  assert.equal(enterCount, 2);
+
+  // Tablet portrait (768x1024), small 7" tablet (600x960), tablet landscape (1024x768): disabled
+  for (const [w, h] of [
+    [768, 1024],
+    [600, 960],
+    [1024, 768],
+  ]) {
+    mockDoc.fullscreenElement = null;
+    restoreWin();
+    restoreWin = installMockWindow(
+      createMockViewportWindow({
+        innerWidth: w,
+        innerHeight: h,
+        pointerCoarse: true,
+        pointerFine: false,
+        maxTouchPoints: 5,
+      })
+    );
+    assert.equal(isMobileFullscreenEligible(), false);
+    assert.equal(await enterAutoFullscreen(), false);
+    assert.equal(await enterFullscreenIfAllowed(), false);
+    assert.equal(enterCount, 2);
+  }
+
+  // Desktop standard (1280x800), narrow mouse window (480x800), short window (1280x480): disabled
+  for (const [w, h, touchPts] of [
+    [1280, 800, 0],
+    [480, 800, 0],
+    [1280, 480, 0],
+    [520, 800, 10], // Touchscreen laptop with fine primary pointer
+  ]) {
+    mockDoc.fullscreenElement = null;
+    restoreWin();
+    restoreWin = installMockWindow(
+      createMockViewportWindow({
+        innerWidth: w,
+        innerHeight: h,
+        pointerCoarse: false,
+        pointerFine: true,
+        maxTouchPoints: touchPts,
+      })
+    );
+    assert.equal(isMobileFullscreenEligible(), false);
+    assert.equal(await enterAutoFullscreen(), false);
+    assert.equal(await enterFullscreenIfAllowed(), false);
+    assert.equal(enterCount, 2);
+  }
+
+  // Explicit HUD toggle still functions if the user clicks the button manually
+  assert.equal(await toggleFullscreen(), true);
+  assert.equal(enterCount, 3);
 });

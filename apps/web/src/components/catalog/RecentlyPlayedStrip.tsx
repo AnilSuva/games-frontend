@@ -4,10 +4,7 @@ import { useMemo } from "react";
 import Link from "next/link";
 import type { GameMetadata } from "@/platform/registry/types";
 import { soundManager } from "@/platform/audio";
-import {
-  enterFullscreen,
-  resetManualFullscreenExit,
-} from "@/platform/fullscreen/fullscreenManager";
+import { enterAutoFullscreen } from "@/platform/fullscreen/fullscreenManager";
 import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 import {
   formatGameStatBadge,
@@ -85,8 +82,7 @@ export function RecentlyPlayedStrip({
             aria-label={`Continue ${game.title}`}
             onClick={() => {
               soundManager.play("buttonClick");
-              resetManualFullscreenExit();
-              void enterFullscreen();
+              void enterAutoFullscreen();
             }}
             className="group block shrink-0 w-[214px] sm:w-[232px] lg:w-auto rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1c1917]"
           >

@@ -26,9 +26,47 @@ export interface ExitFullscreenOptions {
 }
 
 const PROGRAMMATIC_EXIT_GRACE_MS = 1000;
+const TABLET_MIN_VIEWPORT_PX = 600;
 
 let wasManuallyExited = false;
 let lastProgrammaticExitAt = 0;
+
+/**
+ * Returns true only on mobile-phone viewports with coarse touch input.
+ * Excludes desktop browsers (including narrow resized windows and touchscreen
+ * laptops) and excludes tablets (where the shortest viewport side is >= 600px).
+ */
+export function isMobileFullscreenEligible(): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  if (!(width > 0 && height > 0)) {
+    return false;
+  }
+
+  if (Math.min(width, height) >= TABLET_MIN_VIEWPORT_PX) {
+    return false;
+  }
+
+  if (typeof window.matchMedia === "function") {
+    try {
+      const hasCoarsePrimary = window.matchMedia("(pointer: coarse)").matches;
+      const hasFinePrimary = window.matchMedia("(pointer: fine)").matches;
+      return hasCoarsePrimary && !hasFinePrimary;
+    } catch {
+      return false;
+    }
+  }
+
+  const touchPoints =
+    typeof navigator !== "undefined" && typeof navigator.maxTouchPoints === "number"
+      ? navigator.maxTouchPoints
+      : 0;
+  return touchPoints > 0;
+}
 
 function getFullscreenDocument(): FullscreenCapableDocument | null {
   if (typeof document === "undefined") {
@@ -178,11 +216,23 @@ export function enterFullscreen(element?: HTMLElement): Promise<boolean> {
 }
 
 /**
- * Requests fullscreen on an in-game interaction unless the player manually exited
- * fullscreen earlier during this session.
+ * Requests fullscreen automatically on a new game launch on mobile devices only
+ * (resets any prior session's manual exit). No-ops on desktop and tablet.
+ */
+export function enterAutoFullscreen(element?: HTMLElement): Promise<boolean> {
+  if (!isMobileFullscreenEligible()) {
+    return Promise.resolve(false);
+  }
+  resetManualFullscreenExit();
+  return enterFullscreen(element);
+}
+
+/**
+ * Requests fullscreen on an in-game interaction on mobile devices only, unless
+ * the player manually exited fullscreen earlier during this session.
  */
 export function enterFullscreenIfAllowed(element?: HTMLElement): Promise<boolean> {
-  if (wasManuallyExited) {
+  if (wasManuallyExited || !isMobileFullscreenEligible()) {
     return Promise.resolve(false);
   }
   return enterFullscreen(element);
