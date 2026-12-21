@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { WebSocket } from "ws";
 import { buildApp } from "../src/index.js";
 import { MiniGolfAdapter } from "../src/games/mini-golf-duel/MiniGolfAdapter.js";
-import { COURSES } from "../src/games/mini-golf-duel/courses.js";
+import { COURSES, resolveCourse } from "../src/games/mini-golf-duel/courses.js";
 import { simulateShot } from "../src/games/mini-golf-duel/physics.js";
 import type {
   ClientEnvelope,
@@ -129,7 +129,7 @@ test("Mini Golf Duel: Physics Simulation Unit Tests", async (t) => {
   });
 });
 
-test("Mini Golf Duel: Adapter Rules, Turns, and 3-Hole Match Progression", async (t) => {
+test("Mini Golf Duel: Adapter Rules, Turns, and Nine-Hole Match Progression", async (t) => {
   const adapter = new MiniGolfAdapter();
 
   await t.test("createInitialState initializes Course 0, starting with Orange", () => {
@@ -233,70 +233,32 @@ test("Mini Golf Duel: Adapter Rules, Turns, and 3-Hole Match Progression", async
     assert.equal(shot.nextState.holeState.orange.finished, true);
   });
 
-  await t.test("3-Hole progression and Match Completion with winner calculation", () => {
-    let state = adapter.createInitialState({
-      hostPlayerId: "p1",
-      guestPlayerId: "p2",
-    });
-
-    // Simulate completion of Hole 0
-    state.holeState.orange.finished = true;
-    state.holeState.orange.strokes = 3;
-    state.currentPlayer = "blue";
-    state.holeState.blue.strokes = 3;
-    state.holeState.blue.finished = true;
-    state.holeState.blue.ballPosition = { x: 190, y: 110 };
-
-    const h0Res = adapter.applyAction(
-      state,
-      { type: "SHOT", aim: { x: 0, y: -1 }, power: 0.1 },
-      "p2"
-    );
-
-    // Advanced to Hole 1!
-    assert.equal(h0Res.nextState.currentHoleIndex, 1);
-    // Starting player alternates to Blue on Hole 1
-    assert.equal(h0Res.nextState.currentPlayer, "blue");
-    assert.deepEqual(h0Res.nextState.holeScores.orange, [3]);
-    assert.equal(h0Res.nextState.holeScores.blue.length, 1);
-
-    // Now simulate Hole 1 to Hole 2 transition
-    let stateH1 = h0Res.nextState;
-    stateH1.holeState.blue.finished = true;
-    stateH1.holeState.blue.strokes = 4;
-    stateH1.currentPlayer = "orange";
-    stateH1.holeState.orange.finished = true;
-    stateH1.holeState.orange.strokes = 3;
-    stateH1.holeState.orange.ballPosition = { x: 190, y: 95 };
-
-    const h1Res = adapter.applyAction(
-      stateH1,
-      { type: "SHOT", aim: { x: 0, y: -1 }, power: 0.1 },
-      "p1"
-    );
-
-    assert.equal(h1Res.nextState.currentHoleIndex, 2);
-    // Starting player rotates back to Orange on Hole 2
-    assert.equal(h1Res.nextState.currentPlayer, "orange");
-
-    // Complete Hole 2 (Final hole)
-    let stateH2 = h1Res.nextState;
-    stateH2.holeState.orange.finished = true;
-    stateH2.holeState.orange.strokes = 2;
-    stateH2.currentPlayer = "blue";
-    stateH2.holeState.blue.finished = true;
-    stateH2.holeState.blue.strokes = 3;
-    stateH2.holeState.blue.ballPosition = { x: 190, y: 100 };
-
-    const h2Res = adapter.applyAction(
-      stateH2,
-      { type: "SHOT", aim: { x: 0, y: -1 }, power: 0.1 },
-      "p2"
-    );
-
-    assert.ok(h2Res.nextState.status === "won" || h2Res.nextState.status === "draw");
-    assert.equal(h2Res.nextState.holeScores.orange.length, 3);
-    assert.equal(h2Res.nextState.holeScores.blue.length, 3);
+  await t.test("Nine shared holes alternate starters and a rematch draws new layouts", () => {
+    let state = adapter.createInitialState({ hostPlayerId: "p1", guestPlayerId: "p2" });
+    const order = state.courseOrder;
+    const played = new Set(order.map(pick => pick.id));
+    assert.equal(played.size, 9);
+    for (let i = 0; i < 9; i++) {
+      const course = resolveCourse(order[i]);
+      assert.equal(state.currentHoleIndex, i);
+      assert.equal(state.currentPlayer, i % 2 ? "blue" : "orange");
+      assert.deepEqual(state.holeState.orange.ballPosition, course.startPositions.orange);
+      assert.deepEqual(state.holeState.blue.ballPosition, course.startPositions.blue);
+      state.holeState.orange.finished = true;
+      state.holeState.orange.strokes = 3;
+      state.currentPlayer = "blue";
+      state.holeState.blue.strokes = 3;
+      state.holeState.blue.ballPosition = { x: course.hole.x, y: course.hole.y + 16 };
+      state = adapter.applyAction(state, {
+        type: "SHOT", aim: { x: 0, y: -1 }, power: 0.1,
+      }, "p2").nextState;
+      assert.equal(state.holeScores.blue.length, i + 1);
+    }
+    assert.equal(state.status, "won");
+    assert.equal(state.winner, "orange");
+    const replay = adapter.applyAction(state, { type: "REMATCH" }, "p1").nextState;
+    assert.equal(replay.courseOrder.length, 9);
+    assert.ok(replay.courseOrder.every(pick => !played.has(pick.id)));
   });
 });
 
@@ -364,10 +326,13 @@ test("Mini Golf Duel: Full WebSocket Online Match Integration", async (t) => {
       payload: { roomCode },
     });
 
-    const [joined2, stateMsg1] = await joinPromise;
+    const [joined2, stateMsg1, stateMsg2] = await joinPromise;
     assert.equal(joined2.payload.room.roomId, roomId);
 
     const gameState = stateMsg1.payload.gameState as MiniGolfGameState;
+    const guestState = stateMsg2.payload.gameState as MiniGolfGameState;
+    assert.equal(gameState.courseOrder.length, 9);
+    assert.deepEqual(gameState.courseOrder, guestState.courseOrder);
     assert.equal(gameState.currentHoleIndex, 0);
     assert.equal(gameState.currentPlayer, "orange");
 

@@ -2,7 +2,7 @@
 
 import type React from "react";
 import { useCallback, useEffect, useRef } from "react";
-import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
+import styles from "./MiniGolf.module.css";
 import { soundManager } from "@/platform/audio";
 import { haptics } from "@/platform/haptics/haptics";
 import type { MiniGolfPlayer } from "../game/types";
@@ -11,12 +11,12 @@ import {
   clampPowerRatio,
   computePowerRatioFromTrack,
   getPowerThresholdIndex,
-  MAX_POWER_RATIO,
 } from "../logic/aimControls";
 
 export interface MiniGolfControlDockProps {
   canControl: boolean;
   aimStep: AimStep;
+  angle: number;
   powerRatio: number;
   activeTurn: MiniGolfPlayer | null;
   statusText: string;
@@ -31,6 +31,7 @@ export interface MiniGolfControlDockProps {
 export function MiniGolfControlDock({
   canControl,
   aimStep,
+  angle,
   powerRatio,
   activeTurn,
   statusText,
@@ -41,15 +42,7 @@ export function MiniGolfControlDock({
   onPowerChange,
   onShoot,
 }: MiniGolfControlDockProps) {
-  const isOrange = activeTurn !== "blue";
-  const accentBgClass = isOrange
-    ? "bg-[#e0530a] hover:bg-[#c94707] active:bg-[#b53d05]"
-    : "bg-[#2563eb] hover:bg-[#1d4ed8] active:bg-[#1e40af]";
-  const accentDotClass = isOrange ? "bg-[#e0530a]" : "bg-[#2563eb]";
-  const accentRingClass = isOrange
-    ? "focus-visible:ring-[#e0530a]"
-    : "focus-visible:ring-[#2563eb]";
-
+  const degrees = ((angle * 180 / Math.PI + 630) % 360) - 180;
   const clampedPower = clampPowerRatio(powerRatio);
   const powerPct = Math.round(clampedPower * 100);
   const isMaxPower = clampedPower >= 0.995;
@@ -193,201 +186,71 @@ export function MiniGolfControlDock({
     }
   };
 
-  const translatePct = (MAX_POWER_RATIO - clampedPower) * 100;
+  const aiming = aimStep === "aiming";
+  const rotateButton = (delta: number) => (
+    <button type="button" aria-label={delta < 0 ? "Rotate aim counter-clockwise" : "Rotate aim clockwise"}
+      onPointerDown={handleNudgePointerDown(delta)}
+      onPointerUp={handleNudgePointerStop}
+      onPointerCancel={handleNudgePointerStop}
+      onPointerLeave={handleNudgePointerStop}
+      onClick={handleNudgeClick(delta)}>
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <path d={delta < 0 ? "M13 4L7 10L13 16" : "M7 4L13 10L7 16"}
+          stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </button>
+  );
 
   return (
-    <div
-      className="w-full max-w-[460px] h-[60px] sm:h-[64px] shrink-0 bg-[#ffffff] border border-[#e6e3dc] rounded-xl shadow-xs px-2 sm:px-2.5 flex items-center justify-between gap-1.5 sm:gap-2 select-none"
-      data-testid="mini-golf-control-dock"
-    >
+    <div className={styles.dock} data-testid="mini-golf-control-dock" data-color={activeTurn}>
       {!canControl || disabled ? (
-        <div className="w-full flex items-center justify-center">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#f7f6f2] border border-[#e6e3dc] text-xs font-semibold text-[#6b665f]">
-            <span
-              className={`w-2 h-2 rounded-full animate-pulse ${accentDotClass}`}
-              aria-hidden="true"
-            />
-            <span>{statusText}</span>
-          </div>
-        </div>
-      ) : aimStep === "aiming" ? (
-        <>
-          {/* Fine-tune direction nudge controls */}
-          <div className="flex items-center gap-1.5 flex-1 min-w-0">
-            <TactileSurface
-              key="btn-nudge-ccw"
-              as="button"
-              type="button"
-              hapticCue="tap"
-              onPointerDown={handleNudgePointerDown(-1)}
-              onPointerUp={handleNudgePointerStop}
-              onPointerCancel={handleNudgePointerStop}
-              onLostPointerCapture={handleNudgePointerStop}
-              onPointerLeave={handleNudgePointerStop}
-              onClick={handleNudgeClick(-1)}
-              onContextMenu={(e) => e.preventDefault()}
-              aria-label="Rotate aim counter-clockwise"
-              className={`tactile-btn h-10 w-10 shrink-0 rounded-xl bg-[#f7f6f2] hover:bg-[#efede6] border border-[#e6e3dc] text-[#1c1917] font-bold text-sm flex items-center justify-center touch-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${accentRingClass}`}
-            >
-              &#9664;
-            </TactileSurface>
-
-            <div className="flex-1 min-w-0 flex items-center justify-center text-center px-1">
-              <span className="text-xs font-semibold text-[#1c1917] truncate">
-                Aim on course
-              </span>
-            </div>
-
-            <TactileSurface
-              key="btn-nudge-cw"
-              as="button"
-              type="button"
-              hapticCue="tap"
-              onPointerDown={handleNudgePointerDown(1)}
-              onPointerUp={handleNudgePointerStop}
-              onPointerCancel={handleNudgePointerStop}
-              onLostPointerCapture={handleNudgePointerStop}
-              onPointerLeave={handleNudgePointerStop}
-              onClick={handleNudgeClick(1)}
-              onContextMenu={(e) => e.preventDefault()}
-              aria-label="Rotate aim clockwise"
-              className={`tactile-btn h-10 w-10 shrink-0 rounded-xl bg-[#f7f6f2] hover:bg-[#efede6] border border-[#e6e3dc] text-[#1c1917] font-bold text-sm flex items-center justify-center touch-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${accentRingClass}`}
-            >
-              &#9654;
-            </TactileSurface>
-          </div>
-
-          <TactileSurface
-            key="btn-set-power"
-            as="button"
-            type="button"
-            hapticCue="tap"
-            rippleColor="rgba(255, 255, 255, 0.28)"
-            onClick={() => {
-              soundManager.play("buttonClick");
-              onLockAim();
-            }}
-            className={`tactile-btn h-10 px-3 sm:px-4 shrink-0 rounded-xl text-white text-xs sm:text-sm font-bold tracking-tight shadow-xs flex items-center justify-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 ${accentBgClass} ${accentRingClass}`}
-          >
-            <span>Set Power</span>
-            <span aria-hidden="true">&rarr;</span>
-          </TactileSurface>
-        </>
+        <div className={styles.status} role="status"><i />{statusText}</div>
       ) : (
         <>
-          <TactileSurface
-            key="btn-back-to-aim"
-            as="button"
-            type="button"
-            hapticCue="tap"
-            onClick={() => {
-              soundManager.play("buttonClick");
-              onUnlockAim();
-            }}
-            aria-label="Back to aiming"
-            className={`tactile-btn h-10 px-2.5 sm:px-3 shrink-0 rounded-xl bg-[#f7f6f2] hover:bg-[#efede6] border border-[#e6e3dc] text-[#1c1917] text-xs font-bold flex items-center justify-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${accentRingClass}`}
-          >
-            <span aria-hidden="true">&larr;</span>
-            <span>Aim</span>
-          </TactileSurface>
-
-          {/* Interactive Horizontal Power Bar */}
-          <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
-            <div className="flex items-center justify-between px-0.5 text-[10px] leading-none">
-              <span className="font-semibold text-[#6b665f]">Power</span>
-              <span
-                className={`tabular-nums font-extrabold ${
-                  isMaxPower
-                    ? "text-[#e0530a]"
-                    : clampedPower > 0.75
-                    ? "text-[#d97706]"
-                    : clampedPower > 0.4
-                    ? "text-[#b45309]"
-                    : "text-[#15803d]"
-                }`}
-              >
-                {isMaxPower ? "MAX 100%" : `${powerPct}%`}
-              </span>
-            </div>
-
-            <div
-              ref={trackRef}
-              role="slider"
-              tabIndex={0}
-              aria-label="Shot power"
-              aria-valuemin={5}
-              aria-valuemax={100}
-              aria-valuenow={powerPct}
-              onPointerDown={handleTrackPointerDown}
-              onPointerMove={handleTrackPointerMove}
-              onPointerUp={handleTrackPointerEnd}
-              onPointerCancel={handleTrackPointerEnd}
-              onLostPointerCapture={handleTrackPointerEnd}
-              className="relative h-6 sm:h-7 w-full rounded-lg bg-[#f1efe9] border border-[#ddd8ce] overflow-hidden touch-none select-none cursor-ew-resize"
-            >
-              {/* Subtle 25%, 50%, 75%, 100% tick marks */}
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 -translate-y-1/2 left-1/4 w-px h-3 bg-[#1c1917]/15 z-10"
-              />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 -translate-y-1/2 left-1/2 w-px h-3.5 bg-[#1c1917]/20 z-10"
-              />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 -translate-y-1/2 left-3/4 w-px h-3 bg-[#1c1917]/15 z-10"
-              />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 -translate-y-1/2 right-1.5 w-px h-3 bg-[#e0530a]/30 z-10"
-              />
-
-              {/* GPU-composited clipped gradient fill */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
-                style={{ transform: `translateX(-${translatePct}%)` }}
-              >
-                <div
-                  className="absolute inset-0"
-                  style={{
-                    background:
-                      "linear-gradient(90deg, #22c55e 0%, #eab308 55%, #e0530a 100%)",
-                    transform: `translateX(${translatePct}%)`,
-                  }}
-                />
-              </div>
-
-              {/* Sliding pill handle pinned inside fill boundary via transform */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 flex items-center justify-end pr-0.5 z-20"
-                style={{ transform: `translateX(-${translatePct}%)` }}
-              >
-                <span className="w-1.5 h-5 rounded-full bg-white shadow-sm border border-[#1c1917]/25" />
-              </div>
-            </div>
+          <div className={styles.instruction}>
+            {aiming ? "Drag on the course to aim" : "Slide to adjust power"}
           </div>
-
-          <TactileSurface
-            key="btn-fire-shot"
-            as="button"
-            type="button"
-            hapticCue="none"
-            rippleColor="rgba(255, 255, 255, 0.28)"
-            onClick={() => {
-              if (clampedPower >= 0.85) {
-                haptics.impact();
-              } else {
-                haptics.place();
-              }
+          <div className={styles.adjust} key={aimStep}>
+            {aiming ? (
+              <>
+                {rotateButton(-1)}
+                <span>Aim <b>{Number(degrees.toFixed(1))}°</b></span>
+                {rotateButton(1)}
+              </>
+            ) : (
+              <>
+                <button type="button" onClick={() => {
+                  soundManager.play("buttonClick");
+                  onUnlockAim();
+                }} aria-label="Back to aiming">←</button>
+                <div ref={trackRef} className={styles.track} role="slider" tabIndex={0}
+                  aria-label="Shot power" aria-valuemin={5} aria-valuemax={100}
+                  aria-valuenow={powerPct}
+                  onPointerDown={handleTrackPointerDown}
+                  onPointerMove={handleTrackPointerMove}
+                  onPointerUp={handleTrackPointerEnd}
+                  onPointerCancel={handleTrackPointerEnd}>
+                  <div><i style={{ left: `${powerPct}%` }} /></div>
+                </div>
+                <b>{powerPct}%</b>
+              </>
+            )}
+          </div>
+          <button type="button" className={styles.action} onClick={() => {
+            if (aiming) {
+              soundManager.play("buttonClick");
+              onLockAim();
+            } else {
+              if (isMaxPower) haptics.impact();
+              else haptics.place();
               onShoot();
-            }}
-            className={`tactile-btn h-10 px-3.5 sm:px-5 shrink-0 rounded-xl text-white text-xs sm:text-sm font-extrabold tracking-tight shadow-xs flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 ${accentBgClass} ${accentRingClass}`}
-          >
-            Hit!
-          </TactileSurface>
+            }
+          }}>
+            {aiming ? "Set Power" : "Hit Ball"}
+            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+              <path d="M3 10H17M11 4L17 10L11 16" stroke="currentColor" fill="none" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
         </>
       )}
     </div>

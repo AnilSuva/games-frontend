@@ -4,7 +4,8 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import type { GameHostProps } from "@/games/common/types";
 import { GameModeSelector, type GameModeOption } from "@/components/game-ui/GameModeSelector";
 import { GameResultPopup } from "@/components/game-ui/GameResultPopup";
-import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
+import { GolfLoading } from "./GolfLoading";
+import styles from "./MiniGolf.module.css";
 import { soundManager } from "@/platform/audio";
 import { haptics } from "@/platform/haptics/haptics";
 import { createResultSoundGuard, getResultSound } from "@/games/common/resultSound";
@@ -12,7 +13,7 @@ import { observePhaserResize } from "@/games/common/phaserResize";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
 import { AspectRatioStage } from "@/components/game-host/AspectRatioStage";
 import { useOnlineMiniGolf } from "@/platform/multiplayer/useOnlineMiniGolf";
-import { GAME_HEIGHT, GAME_WIDTH, TOTAL_HOLES } from "../config/constants";
+import { GAME_HEIGHT, GAME_WIDTH, RENDER_SCALE, TOTAL_HOLES } from "../config/constants";
 import {
   recordBotMatchResult,
   recordMiniGolfScore,
@@ -53,20 +54,6 @@ const MINI_GOLF_MODES: GameModeOption[] = [
   },
 ];
 
-const PLAYER_COLOR_FOOTER = (
-  <div className="flex items-center justify-center gap-3 text-xs text-[#6b665f]">
-    <span className="flex items-center gap-1.5 font-medium">
-      <span className="w-2.5 h-2.5 rounded-full bg-[#e0530a] shadow-xs" />
-      Orange (Player 1)
-    </span>
-    <span>vs</span>
-    <span className="flex items-center gap-1.5 font-medium">
-      <span className="w-2.5 h-2.5 rounded-full bg-[#2563eb] shadow-xs" />
-      Blue (Player 2)
-    </span>
-  </div>
-);
-
 export default function MiniGolfGame({
   onGameOver,
   onScoreUpdate,
@@ -86,6 +73,12 @@ export default function MiniGolfGame({
   const [selectedMode, setSelectedMode] = useState<MiniGolfGameMode>("1v1");
   const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>("medium");
   const [isPopupDismissed, setIsPopupDismissed] = useState<boolean>(false);
+
+  const [readyKey, setReadyKey] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [course, setCourse] = useState({ name: "", par: 0 });
+  const [angle, setAngle] = useState(-Math.PI / 2);
 
   // Two-step control state (Step 1: aiming angle, Step 2: horizontal power bar)
   const [aimStep, setAimStep] = useState<AimStep>("aiming");
@@ -225,16 +218,17 @@ export default function MiniGolfGame({
     handleReturnToModesRef.current = handleReturnToModes;
   }, [handleReturnToModes]);
 
-  // Instantiate Phaser when entering gameplay
+  const onlinePlaying = online.connectionState === "in_game" || online.connectionState === "game_over";
+  const showLobby = selectedMode === "online" && !onlinePlaying;
+  const showPlay = !inModeSelection && !showLobby;
+  const shouldBoot = showPlay && (selectedMode !== "online" || !!online.gameState);
+  // Only a new draw or retry should rebuild the scene, never a shot or a score update.
+  const matchKey = selectedMode === "online" ? JSON.stringify(online.gameState?.courseOrder) : selectedMode;
+  const bootKey = `${attempt}:${matchKey}`;
+  const sceneReady = shouldBoot && readyKey === bootKey;
+
   useEffect(() => {
-    if (inModeSelection) return;
-    if (
-      selectedMode === "online" &&
-      online.connectionState !== "in_game" &&
-      online.connectionState !== "game_over"
-    ) {
-      return;
-    }
+    if (!shouldBoot) return;
 
     let isMounted = true;
     let gameInstance: Phaser.Game | null = null;
@@ -242,18 +236,20 @@ export default function MiniGolfGame({
     async function initPhaser() {
       if (!containerRef.current || !isMounted) return;
 
-      const Phaser = (await import("phaser")).default;
-      const { MiniGolfScene } = await import("../game/MiniGolfScene");
+      const [{ default: Phaser }, { MiniGolfScene }] = await Promise.all([
+        import("phaser"), import("../game/MiniGolfScene"),
+      ]);
+      if (!isMounted || !containerRef.current) return;
 
       const config: Phaser.Types.Core.GameConfig = {
         type: Phaser.AUTO,
         parent: containerRef.current,
-        width: GAME_WIDTH,
-        height: GAME_HEIGHT,
+        width: GAME_WIDTH * RENDER_SCALE,
+        height: GAME_HEIGHT * RENDER_SCALE,
         antialias: true,
         antialiasGL: true,
         roundPixels: false,
-        backgroundColor: "#1c1917",
+        backgroundColor: "#186747",
         transparent: false,
         scale: {
           mode: Phaser.Scale.FIT,
@@ -275,7 +271,12 @@ export default function MiniGolfGame({
           mode: selectedMode,
           botDifficulty,
           localPlayerRole: onlineRef.current.myPlayerColor ?? "orange",
+          courseOrder: onlineRef.current.gameState?.courseOrder,
+          holeIndex: selectedMode === "online" ? onlineRef.current.gameState?.currentHoleIndex : 0,
           callbacks: {
+            onCourseReady: () => {
+              if (isMounted) setReadyKey(bootKey);
+            },
             onScoreUpdate: (newScores: MiniGolfScoreCard) => {
               if (!isMounted) return;
               setLocalScores({ ...newScores });
@@ -303,6 +304,7 @@ export default function MiniGolfGame({
               );
               aimStepRef.current = "aiming";
               aimAngleRef.current = defaultAngle;
+              setAngle(defaultAngle);
               powerRatioRef.current = DEFAULT_POWER_RATIO;
               setAimStep("aiming");
               setPowerRatio(DEFAULT_POWER_RATIO);
@@ -317,10 +319,12 @@ export default function MiniGolfGame({
             onAimAngleChange: (angleRad: number) => {
               if (!isMounted) return;
               aimAngleRef.current = angleRad;
+              setAngle(angleRad);
             },
-            onHoleChange: (holeIdx: number) => {
+            onHoleChange: (holeIdx: number, hole: { name: string; par: number }) => {
               if (!isMounted) return;
               setLocalCurrentHole(holeIdx);
+              setCourse({ name: hole.name, par: hole.par });
             },
             onGameOver: (result: {
               winner: MiniGolfPlayer | "draw";
@@ -347,7 +351,7 @@ export default function MiniGolfGame({
                   result.scores.orange.length === TOTAL_HOLES &&
                   result.totalOrange > 0
                 ) {
-                  recordMiniGolfScore(result.totalOrange);
+                  recordMiniGolfScore(result.totalOrange, TOTAL_HOLES);
                 }
               }
 
@@ -427,7 +431,11 @@ export default function MiniGolfGame({
       });
     }
 
-    initPhaser();
+    void initPhaser().catch(error => {
+      if (!isMounted) return;
+      console.error("Could not start Mini Golf Duel", error);
+      setLoadFailed(true);
+    });
     const stopObservingResize = observePhaserResize(
       containerRef.current,
       () => phaserGameRef.current
@@ -442,7 +450,7 @@ export default function MiniGolfGame({
         sceneRef.current = null;
       }
     };
-  }, [inModeSelection, selectedMode, botDifficulty, online.connectionState, handleAudioPlay]);
+  }, [shouldBoot, bootKey, selectedMode, botDifficulty, handleAudioPlay]);
 
   // Synchronize remote authoritative shots in online mode
   useEffect(() => {
@@ -482,7 +490,7 @@ export default function MiniGolfGame({
       gs.holeElapsedMs,
       online.gameStateReceivedAtMs
     );
-  }, [selectedMode, online.gameState, online.myPlayerColor, online.gameStateReceivedAtMs]);
+  }, [sceneReady, selectedMode, online.gameState, online.myPlayerColor, online.gameStateReceivedAtMs]);
 
   // Keep Phaser scene paused state in sync with React pause state
   useEffect(() => {
@@ -490,7 +498,7 @@ export default function MiniGolfGame({
     const effectivePaused =
       isPaused || (selectedMode === "online" && online.isMatchPaused);
     sceneRef.current?.setPausedState(effectivePaused);
-  }, [inModeSelection, isPaused, selectedMode, online.isMatchPaused]);
+  }, [sceneReady, inModeSelection, isPaused, selectedMode, online.isMatchPaused]);
 
   // Handle online game over events and sounds
   useEffect(() => {
@@ -513,7 +521,7 @@ export default function MiniGolfGame({
         ) {
           const myTotal = gs.holeScores[myColor].reduce((a, b) => a + b, 0);
           if (myTotal > 0) {
-            recordMiniGolfScore(myTotal);
+            recordMiniGolfScore(myTotal, TOTAL_HOLES);
           }
         }
       }
@@ -555,6 +563,8 @@ export default function MiniGolfGame({
   }, [selectedMode, online.gameState, online.myPlayerColor]);
 
   const handleModeSelect = (modeId: string, configValue?: string) => {
+    setReadyKey("");
+    setLoadFailed(false);
     localResultRecordedRef.current = false;
     onlineResultRecordedRef.current = false;
     setIsShotInProgress(false);
@@ -601,6 +611,7 @@ export default function MiniGolfGame({
 
   const updateAimAngleState = useCallback((nextAngle: number) => {
     aimAngleRef.current = nextAngle;
+    setAngle(nextAngle);
     sceneRef.current?.setAimAngle(nextAngle);
   }, []);
 
@@ -673,9 +684,8 @@ export default function MiniGolfGame({
       !isShotInProgress
   );
 
-  const currentHole = isOnlineActive
-    ? online.gameState!.currentHoleIndex
-    : localCurrentHole;
+  const currentHole = localCurrentHole;
+  const holeCount = isOnlineActive ? online.gameState!.courseOrder?.length ?? 3 : TOTAL_HOLES;
 
   const currentTurn = isOnlineActive
     ? online.gameState!.currentPlayer
@@ -725,7 +735,7 @@ export default function MiniGolfGame({
   }, []);
 
   const canLocalPlayerControl = Boolean(
-    !inModeSelection &&
+    sceneReady &&
       !isPaused &&
       gameOverResult === null &&
       !isShotInProgress &&
@@ -739,8 +749,9 @@ export default function MiniGolfGame({
           online.isMyTurn))
   );
 
-  const dockStatusText = isPaused
+  const dockStatusText = isPaused || (selectedMode === "online" && online.isMatchPaused)
     ? "Game paused"
+    : scores.orange.length > currentHole ? "Hole complete!"
     : isShotInProgress || isSubmittingOnlineShot
     ? "Ball rolling..."
     : selectedMode === "vs-bot" && currentTurn === "blue"
@@ -822,141 +833,130 @@ export default function MiniGolfGame({
     scores.blue.reduce((a, b) => a + b, 0) +
     (completedHoleCount > currentHole ? 0 : liveStrokes.blue);
 
+  const playerNames = {
+    orange: selectedMode === "vs-bot" || (isOnlineActive && online.myPlayerColor === "orange") ? "You" : "Orange",
+    blue: selectedMode === "vs-bot" ? "Bot" : isOnlineActive && online.myPlayerColor === "blue" ? "You" : "Blue",
+  };
+
   return (
-    <div className="relative flex flex-col items-center justify-between w-full h-full min-h-0 overflow-hidden bg-transparent select-none p-0.5 sm:p-2">
-      {/* 1. Mode Selection Overlay */}
+    <div className={styles.game} data-playing={showPlay}>
+      <div className={styles.valley} aria-hidden="true" />
       {inModeSelection && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center p-4 bg-[#f7f6f2]">
+        <div className={styles.menu}>
+          <div className={styles.brand}>
+            <h1 aria-hidden="true"><span>Mini Golf</span><b>Duel</b></h1>
+            <div className={styles.green} aria-hidden="true">
+              <i className={styles.flag} />
+              <i className={styles.golfBall} />
+            </div>
+          </div>
           <GameModeSelector
-            gameTitle="Mini Golf Duel"
-            subtitle="Precision putting and tactical bank shots on 3 challenging courses"
+            className={styles.selector}
+            gameTitle="Choose a mode"
+            subtitle="9 random holes · Fewest strokes wins"
             modes={MINI_GOLF_MODES}
-            onSelectMode={(modeId: string) => handleModeSelect(modeId)}
-            onSelectConfiguredMode={(modeId: string, val: string) =>
-              handleModeSelect(modeId, val)
-            }
-            footer={PLAYER_COLOR_FOOTER}
+            onSelectMode={handleModeSelect}
+            onSelectConfiguredMode={handleModeSelect}
           />
         </div>
       )}
 
-      {/* 2. Online Match Lobby Overlay */}
-      {!inModeSelection &&
-        selectedMode === "online" &&
-        online.connectionState !== "in_game" &&
-        online.connectionState !== "game_over" && (
-          <div className="absolute inset-0 z-40 flex items-center justify-center p-4 bg-[#f7f6f2]">
-            <OnlineMatchLobby
-              gameTitle="Mini Golf Duel"
-              connectionState={online.connectionState}
-              room={online.room}
-              errorMessage={online.errorMessage}
-              onCreateRoom={() => online.createRoom()}
-              onJoinRoom={(code) => online.joinRoom(code)}
-              onLeaveRoom={() => {
-                online.leaveRoom();
-                setInModeSelection(true);
-              }}
-              onReturnToModes={() => {
-                online.leaveRoom();
-                setInModeSelection(true);
-              }}
-            />
-          </div>
-        )}
+      {!inModeSelection && showLobby && (
+        <div className={styles.lobby}>
+          <OnlineMatchLobby
+            gameTitle="Mini Golf Duel"
+            connectionState={online.connectionState}
+            room={online.room}
+            errorMessage={online.errorMessage}
+            onCreateRoom={() => online.createRoom()}
+            onJoinRoom={(code) => online.joinRoom(code)}
+            onLeaveRoom={handleReturnToModes}
+            onReturnToModes={handleReturnToModes}
+          />
+        </div>
+      )}
 
-      {/* 3. Live Active Game Stage */}
-      {!inModeSelection && (
-        <div className="relative flex flex-col items-center justify-between w-full h-full min-h-0 gap-1 sm:gap-1.5">
-          {/* Ultra-Clean Single-Row Score Strip */}
-          <div className="w-full max-w-[460px] h-9 shrink-0 flex items-center justify-between px-2.5 bg-[#27272a]/95 border border-[#3f3f46] rounded-xl shadow-sm text-xs text-stone-200 backdrop-blur-xs">
-            <span className="font-bold text-white tracking-tight whitespace-nowrap">
-              Hole {currentHole + 1}/{TOTAL_HOLES}
-            </span>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <div
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition-colors ${
-                  currentTurn === "orange"
-                    ? "bg-[#e0530a]/25 border-[#e0530a] text-white"
-                    : "bg-stone-800/70 border-stone-700 text-stone-300"
-                }`}
-                aria-label={`Orange strokes: ${orangeTotalStrokes}`}
-              >
-                <span className="w-2.5 h-2.5 rounded-full bg-[#e0530a] shrink-0" />
-                <span className="tabular-nums font-bold leading-none">{orangeTotalStrokes}</span>
-              </div>
-
-              <div
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition-colors ${
-                  currentTurn === "blue"
-                    ? "bg-[#2563eb]/25 border-[#2563eb] text-white"
-                    : "bg-stone-800/70 border-stone-700 text-stone-300"
-                }`}
-                aria-label={`Blue strokes: ${blueTotalStrokes}`}
-              >
-                <span className="w-2.5 h-2.5 rounded-full bg-[#2563eb] shrink-0" />
-                <span className="tabular-nums font-bold leading-none">{blueTotalStrokes}</span>
-              </div>
-            </div>
-
-            <TactileSurface
-              as="button"
-              type="button"
-              onClick={() => {
-                soundManager.play("buttonClick");
-                handleReturnToModes();
-              }}
-              className="px-2 py-1 rounded-lg bg-stone-700/80 hover:bg-stone-600 border border-stone-500/60 text-[11px] font-semibold text-stone-200 cursor-pointer shrink-0"
-              aria-label="Change Mode"
+      {showPlay && (
+        <div className={styles.match}>
+          <div className={styles.board} inert={!sceneReady}>
+            <AspectRatioStage
+              aspectRatio={GAME_WIDTH / GAME_HEIGHT}
+              frameClassName={styles.frame}
+              onStageResize={() => phaserGameRef.current?.scale.refresh()}
             >
-              Modes
-            </TactileSurface>
+              <div ref={containerRef} className="w-full h-full touch-none" />
+            </AspectRatioStage>
           </div>
-
-          {/* Disconnect Grace Timer Banner */}
-          {selectedMode === "online" && online.isMatchPaused && (
-            <div className="w-full max-w-[460px] shrink-0 px-3 py-1 bg-rose-500/20 border border-rose-500 rounded-lg text-[11px] font-semibold text-rose-300 flex items-center justify-between animate-pulse">
-              <span>Opponent reconnecting...</span>
-              <span>Forfeit in {online.remainingGraceSeconds}s</span>
+          <div className={styles.panel} inert={!sceneReady}>
+            <div className={styles.hud}>
+              <div className={styles.heading}>
+                <div key={currentHole} className={styles.course}>
+                  <span>Hole {currentHole + 1} / {holeCount} <i /> Par {course.par}</span>
+                  <h2>{course.name}</h2>
+                </div>
+                <button type="button" onClick={handleReturnToModes} aria-label="Change Mode">Modes</button>
+              </div>
+              <div className={styles.progress} aria-hidden="true">
+                {Array.from({ length: holeCount }, (_, i) => (
+                  <i key={i} data-state={i < completedHoleCount ? "done" : i === currentHole ? "now" : ""} />
+                ))}
+              </div>
+              <div className={styles.scores}>
+                {(["orange", "blue"] as const).map(player => (
+                  <div key={player} data-color={player} data-active={currentTurn === player && !gameOverResult}
+                    aria-label={`${playerNames[player]} · ${liveStrokes[player]} strokes this hole`}>
+                    <i />
+                    <span>{playerNames[player]}<small>{liveStrokes[player]} this hole</small></span>
+                    <strong>{player === "orange" ? orangeTotalStrokes : blueTotalStrokes}</strong>
+                  </div>
+                ))}
+              </div>
             </div>
+            <div className={styles.card}>
+              <h3>Scorecard</h3>
+              <div style={{ gridTemplateColumns: `repeat(${holeCount},1fr)` }}>
+                {Array.from({ length: holeCount }, (_, i) => (
+                  <div key={i} data-current={currentHole === i}>
+                    <small>{i + 1}</small>
+                    {(["orange", "blue"] as const).map(player => (
+                      <b key={player} data-color={player}>
+                        {scores[player][i] ?? (i === currentHole ? liveStrokes[player] : "–")}
+                      </b>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+            {gameOverResult && isPopupDismissed ? (
+              <button className={styles.replay} onClick={handleRematch}>Rematch</button>
+            ) : (
+              <MiniGolfControlDock
+                canControl={canLocalPlayerControl}
+                aimStep={aimStep}
+                angle={angle}
+                powerRatio={powerRatio}
+                activeTurn={currentTurn}
+                statusText={selectedMode === "online" && online.isMatchPaused
+                  ? `Reconnecting · ${online.remainingGraceSeconds}s left` : dockStatusText}
+                disabled={isPaused}
+                onNudgeAngle={nudgeCurrentAngle}
+                onLockAim={lockCurrentAim}
+                onUnlockAim={unlockCurrentAim}
+                onPowerChange={updatePowerState}
+                onShoot={fireCurrentShot}
+              />
+            )}
+          </div>
+          {!sceneReady && (
+            <GolfLoading onRetry={loadFailed ? () => {
+              setLoadFailed(false);
+              setAttempt(n => n + 1);
+            } : undefined} />
           )}
-
-          {/* Pixel-Exact Fitted Course Stage (Zero Pillarboxes) */}
-          <AspectRatioStage
-            aspectRatio={GAME_WIDTH / GAME_HEIGHT}
-            frameClassName="rounded-2xl overflow-hidden bg-[#1c1917] shadow-xl"
-            borderOverlayClassName="border border-[#3f3f46]"
-            onStageResize={() => {
-              phaserGameRef.current?.scale.refresh();
-            }}
-          >
-            <div
-              ref={containerRef}
-              className="w-full h-full touch-none"
-              style={{ touchAction: "none" }}
-            />
-          </AspectRatioStage>
-
-          {/* Two-Step Control Dock (Fixed height -> zero canvas resize jitter) */}
-          <MiniGolfControlDock
-            canControl={canLocalPlayerControl}
-            aimStep={aimStep}
-            powerRatio={powerRatio}
-            activeTurn={currentTurn}
-            statusText={dockStatusText}
-            disabled={isPaused}
-            onNudgeAngle={nudgeCurrentAngle}
-            onLockAim={lockCurrentAim}
-            onUnlockAim={unlockCurrentAim}
-            onPowerChange={updatePowerState}
-            onShoot={fireCurrentShot}
-          />
         </div>
       )}
 
-      {/* 4. Game Result Popup */}
-      {gameOverResult && !isPopupDismissed && (
+      {gameOverResult && !isShotInProgress && !isPopupDismissed && (
         <GameResultPopup
           resultText={
             gameOverResult.winner === "draw"
@@ -974,6 +974,9 @@ export default function MiniGolfGame({
               ? "#2563eb"
               : null
           }
+          summary={<strong className={styles.result}>
+            {playerNames.orange} {gameOverResult.totalOrange} · {playerNames.blue} {gameOverResult.totalBlue}
+          </strong>}
           playAgainText="Rematch"
           onPlayAgain={handleRematch}
           onClose={() => setIsPopupDismissed(true)}

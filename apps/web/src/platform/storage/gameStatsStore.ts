@@ -15,6 +15,7 @@ export interface GameStatEntry {
   botDraws: number;
   bestWpm: number | null; // Typing Race
   bestAccuracy: number | null; // Typing Race
+  bestMiniGolfNineStrokes: number | null;
   bestMiniGolfStrokes: number | null; // Mini Golf Duel (lower is better!)
 }
 
@@ -61,6 +62,7 @@ function createEmptyEntry(gameId: string): GameStatEntry {
     botDraws: 0,
     bestWpm: null,
     bestAccuracy: null,
+    bestMiniGolfNineStrokes: null,
     bestMiniGolfStrokes: null,
   };
 }
@@ -108,6 +110,7 @@ function sanitizeEntry(gameId: string, raw: unknown): GameStatEntry | null {
     botDraws: toNonNegativeInt(obj.botDraws, 0),
     bestWpm: toNullablePositiveNumber(obj.bestWpm),
     bestAccuracy: toNullableAccuracy(obj.bestAccuracy),
+    bestMiniGolfNineStrokes: toNullablePositiveNumber(obj.bestMiniGolfNineStrokes),
     bestMiniGolfStrokes: toNullablePositiveNumber(obj.bestMiniGolfStrokes),
   });
 }
@@ -372,9 +375,9 @@ export function recordTypingRaceScore(wpm: number, accuracy: number): void {
 }
 
 /**
- * Updates personal-best (lowest) 3-hole stroke count for Mini Golf Duel.
+ * Keep the original three-hole best independent of the new nine-hole score.
  */
-export function recordMiniGolfScore(totalStrokes: number): void {
+export function recordMiniGolfScore(totalStrokes: number, holes: 3 | 9 = 3): void {
   if (typeof totalStrokes !== "number" || !Number.isFinite(totalStrokes) || totalStrokes <= 0) {
     return;
   }
@@ -382,16 +385,14 @@ export function recordMiniGolfScore(totalStrokes: number): void {
   ensureHydrated();
   const id = "mini-golf-duel";
   const existing = entriesById[id] ?? createEmptyEntry(id);
-  const nextBest =
-    existing.bestMiniGolfStrokes === null
-      ? totalStrokes
-      : Math.min(existing.bestMiniGolfStrokes, totalStrokes);
+  const key = holes === 9 ? "bestMiniGolfNineStrokes" : "bestMiniGolfStrokes";
+  const nextBest = Math.min(existing[key] ?? Infinity, totalStrokes);
 
   const updated: GameStatEntry = Object.freeze({
     ...existing,
     gameId: id,
     lastPlayedAt: getNowTimestamp(),
-    bestMiniGolfStrokes: nextBest,
+    [key]: nextBest,
   });
 
   commitMutation({
@@ -411,6 +412,10 @@ export function formatGameStatBadge(entry: GameStatEntry | null | undefined): st
 
   if (entry.gameId === "typing-race" && entry.bestWpm !== null && entry.bestWpm > 0) {
     return `Best: ${Math.round(entry.bestWpm)} WPM`;
+  }
+
+  if (entry.gameId === "mini-golf-duel" && entry.bestMiniGolfNineStrokes) {
+    return `9-hole best · ${entry.bestMiniGolfNineStrokes} strokes`;
   }
 
   if (

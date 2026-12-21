@@ -1,5 +1,6 @@
 "use client";
 
+import { GolfLoading } from "@/games/arcade/mini-golf-duel/components/GolfLoading";
 import React, { Suspense, useEffect, useMemo } from "react";
 import { getGameMetadata } from "@/platform/registry";
 import { CARTRIDGE_MAP } from "@/platform/registry/cartridges";
@@ -85,7 +86,7 @@ export function GameHost({
   };
 
   return (
-    <Suspense fallback={<GameLoadingFallback />}>
+    <Suspense fallback={gameId === "mini-golf-duel" ? <GolfLoading /> : <GameLoadingFallback />}>
       <Cartridge {...hostProps} />
     </Suspense>
   );

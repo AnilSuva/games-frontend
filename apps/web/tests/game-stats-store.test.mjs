@@ -150,7 +150,12 @@ test("gameStatsStore: recordMiniGolfScore keeps lowest stroke count and ignores 
 
   // Higher stroke count should NOT overwrite lower personal best
   recordMiniGolfScore(9);
-  assert.equal(getGameStatsSnapshot().entries["mini-golf-duel"].bestMiniGolfStrokes, 7);
+  recordMiniGolfScore(32, 9);
+  recordMiniGolfScore(35, 9);
+  const entry = getGameStatsSnapshot().entries["mini-golf-duel"];
+  assert.equal(entry.bestMiniGolfStrokes, 7);
+  assert.equal(entry.bestMiniGolfNineStrokes, 32);
+  assert.equal(formatGameStatBadge(entry), "9-hole best · 32 strokes");
 
   resetGameStatsStoreForTests();
 });

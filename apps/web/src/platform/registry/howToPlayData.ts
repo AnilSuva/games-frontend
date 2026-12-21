@@ -191,16 +191,16 @@ export const GAME_HOW_TO_PLAY: Record<string, GameHowToPlayGuide> = {
     gameId: "mini-golf-duel",
     related: ["ping-pong", "wall-maze"],
     tagline:
-      "Sink your ball across 3 courses in the fewest total strokes using precision angles and bank shots.",
+      "Finish nine random holes in the fewest strokes.",
     rules: [
-      "Players take turns putting across 3 distinct courses featuring timber rails, bumpers, sand, and water hazards.",
-      "Landing in water resets your ball to its last safe spot with a +1 stroke penalty; max 8 strokes per hole.",
-      "Lowest cumulative stroke total after all 3 holes wins the duel.",
+      "Take turns putting on the same course. Bank off the rails and bumpers to get around hazards.",
+      "Water sends you back and adds one penalty stroke. Each hole has an eight-stroke limit.",
+      "Lowest cumulative stroke total after all nine holes wins the duel.",
     ],
     controls:
-      "2-Step Control: Step 1 adjusts your aim angle (or drag on course), then tap Lock Aim; Step 2 drags the horizontal Power Bar and hits Shoot.",
+      "Drag on the course or use the arrows to aim. Choose Set Power, adjust the slider, then hit the ball.",
     proTip:
-      "Use the dashed rebound preview to bank safely off wooden rails rather than blasting full-power near water hazards.",
+      "Use the dotted guide to bank safely off wooden rails rather than blasting full-power near water hazards.",
   },
   "typing-race": {
     gameId: "typing-race",

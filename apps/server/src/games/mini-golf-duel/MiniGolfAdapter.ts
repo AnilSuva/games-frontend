@@ -1,5 +1,5 @@
 import type { ActionResult, GameAdapter, ValidationOutcome } from "../GameAdapter.js";
-import { COURSES, MAX_STROKES_PER_HOLE } from "./courses.js";
+import { drawRound, resolveCourse, MAX_STROKES_PER_HOLE } from "./courses.js";
 import { simulateShot, vecLength } from "./physics.js";
 import type {
   MiniGolfAction,
@@ -46,10 +46,12 @@ export class MiniGolfAdapter
     const status =
       opts.hostPlayerId && opts.guestPlayerId ? "in_progress" : "waiting";
 
-    const course0 = COURSES[0];
+    const courseOrder = drawRound();
+    const course0 = resolveCourse(courseOrder[0]);
     const now = Date.now();
 
     return {
+      courseOrder,
       currentHoleIndex: 0,
       startingPlayer,
       currentPlayer: startingPlayer,
@@ -199,11 +201,13 @@ export class MiniGolfAdapter
     if (action.type === "REMATCH") {
       const nextStartingPlayer: MiniGolfPlayer =
         state.startingPlayer === "orange" ? "blue" : "orange";
-      const course0 = COURSES[0];
+      const courseOrder = drawRound(state.courseOrder.map(pick => pick.id));
+      const course0 = resolveCourse(courseOrder[0]);
       const now = Date.now();
 
       const nextState: MiniGolfGameState = {
         ...state,
+        courseOrder,
         currentHoleIndex: 0,
         startingPlayer: nextStartingPlayer,
         currentPlayer: nextStartingPlayer,
@@ -266,7 +270,7 @@ export class MiniGolfAdapter
       const now = Date.now();
       const shotInitialTimeMs = getHoleElapsedMs(state, now);
 
-      const currentCourse = COURSES[state.currentHoleIndex];
+      const currentCourse = resolveCourse(state.courseOrder[state.currentHoleIndex]);
       const simResult = simulateShot(
         currentCourse,
         playerHole.ballPosition,
@@ -281,7 +285,7 @@ export class MiniGolfAdapter
 
       if (simResult.waterHazard) {
         // Water hazard penalty: +1 additional stroke and reset ball
-        nextStrokes += 1;
+        nextStrokes = Math.min(nextStrokes + 1, state.maxStrokesPerHole);
         nextPos = { ...playerHole.lastSafePosition };
       } else {
         nextSafePos = { ...simResult.finalPosition };
@@ -330,10 +334,10 @@ export class MiniGolfAdapter
           blue: [...state.holeScores.blue, blueFinalStrokes],
         };
 
-        if (state.currentHoleIndex < COURSES.length - 1) {
+        if (state.currentHoleIndex < state.courseOrder.length - 1) {
           // Transition to next hole
           const nextHoleIndex = state.currentHoleIndex + 1;
-          const nextCourse = COURSES[nextHoleIndex];
+          const nextCourse = resolveCourse(state.courseOrder[nextHoleIndex]);
 
           // Starting player alternates per hole:
           // Hole 0: state.startingPlayer

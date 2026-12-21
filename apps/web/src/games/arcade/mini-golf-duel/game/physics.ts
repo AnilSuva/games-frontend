@@ -136,7 +136,8 @@ export function simulateShot(
   startPos: Vector2,
   aim: Vector2,
   power: number,
-  initialTimeMs = 0
+  initialTimeMs = 0,
+  maxSteps = MAX_STEPS
 ): SimulationResult {
   const clampedPower = clamp(power, 0, 1);
   const normalizedAim = vecNormalize(aim);
@@ -163,7 +164,7 @@ export function simulateShot(
   const events: PhysicsEvent[] = [];
   let lipOutTriggered = false;
 
-  for (let step = 1; step <= MAX_STEPS; step++) {
+  for (let step = 1; step <= maxSteps; step++) {
     let bouncedThisStep = false;
     const elapsedSec = step * DT;
     const currentSimTimeMs = initialTimeMs + elapsedSec * 1000;
@@ -529,6 +530,6 @@ export function simulateShot(
     waterHazard: false,
     events,
     settled: true,
-    totalSteps: MAX_STEPS,
+    totalSteps: maxSteps,
   };
 }

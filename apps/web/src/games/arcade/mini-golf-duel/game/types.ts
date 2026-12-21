@@ -130,13 +130,14 @@ export interface MiniGolfTurnReadyInfo {
 }
 
 export interface MiniGolfCallbacks {
+  onCourseReady?: () => void;
   onScoreUpdate?: (scores: MiniGolfScoreCard) => void;
   onHoleStrokesChange?: (strokes: { orange: number; blue: number }) => void;
   onTurnChange?: (player: MiniGolfPlayer | null) => void;
   onTurnReady?: (info: MiniGolfTurnReadyInfo) => void;
   onShotMotionChange?: (inProgress: boolean) => void;
   onAimAngleChange?: (angleRad: number) => void;
-  onHoleChange?: (holeIndex: number) => void;
+  onHoleChange?: (holeIndex: number, course: CourseDef) => void;
   onGameOver?: (result: {
     winner: MiniGolfPlayer | "draw";
     scores: MiniGolfScoreCard;
@@ -161,6 +162,8 @@ export interface MiniGolfCallbacks {
 }
 
 export interface SceneInitData {
+  courseOrder?: import("./courses").CoursePick[];
+  holeIndex?: number;
   mode: MiniGolfGameMode;
   botDifficulty?: BotDifficulty;
   callbacks: MiniGolfCallbacks;

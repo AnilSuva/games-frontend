@@ -157,7 +157,11 @@ export function stepShotPlayback(
     playback.sampleIndex
   );
   playback.sampleIndex = pos.nextIndex;
-  playback.ballContainer.setPosition(pos.x, pos.y);
+  const ball = playback.ballContainer;
+  const travel = Math.hypot(pos.x - ball.x, pos.y - ball.y);
+  const dimples = ball.getAt<Phaser.GameObjects.Graphics>(1);
+  dimples.rotation += travel / BALL_RADIUS;
+  ball.setPosition(pos.x, pos.y);
   hooks.juice?.updateTrail(
     playback.trailId,
     pos.x,
@@ -200,8 +204,7 @@ export function stepShotPlayback(
 
     if (playback.sim.waterHazard) {
       hooks.juice?.spawnSparks(
-        playback.sim.finalPosition.x,
-        playback.sim.finalPosition.y,
+        pos.x, pos.y,
         0x38bdf8,
         12,
         {
@@ -212,8 +215,7 @@ export function stepShotPlayback(
         }
       );
       hooks.juice?.spawnSparks(
-        playback.sim.finalPosition.x,
-        playback.sim.finalPosition.y,
+        pos.x, pos.y,
         0xe0f2fe,
         6,
         {
@@ -225,9 +227,17 @@ export function stepShotPlayback(
       );
       hooks.juice?.microShake(3.0, 100);
       haptics.error();
-    }
-
-    if (playback.sim.sunk) {
+      const splash = hooks.scene.tweens.add({
+        targets: ball, scale: 0, alpha: 0, duration: 210, ease: "Sine.easeIn",
+        onComplete: () => {
+          if (!hooks.isGenerationValid(playback.generation)) return;
+          ball.setPosition(playback.sim.finalPosition.x, playback.sim.finalPosition.y);
+          ball.setScale(1).setAlpha(1);
+          playback.onComplete();
+        },
+      });
+      hooks.ballSinkTweens.push(splash);
+    } else if (playback.sim.sunk) {
       const holeX = hooks.course.hole.x;
       const holeY = hooks.course.hole.y;
       hooks.juice?.spawnSparks(holeX, holeY, 0xfbbf24, 18, {

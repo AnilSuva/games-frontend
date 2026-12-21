@@ -120,6 +120,7 @@ export interface PlayerHoleState {
 }
 
 export interface MiniGolfGameState {
+  courseOrder: import("./courses.js").CoursePick[];
   currentHoleIndex: number;
   startingPlayer: MiniGolfPlayer;
   currentPlayer: MiniGolfPlayer;
@@ -129,7 +130,7 @@ export interface MiniGolfGameState {
   playerRoles: Record<string, MiniGolfPlayer>; // playerId -> "orange" | "blue"
   rematchRequests: string[];
   maxStrokesPerHole: number;
-  // Hole-by-hole scores: [hole0, hole1, hole2]
+  // Completed holes in courseOrder sequence.
   holeScores: {
     orange: number[];
     blue: number[];

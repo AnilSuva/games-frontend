@@ -6,13 +6,13 @@ import {
   COLOR_ORANGE_BALL_SPECULAR,
   GAME_HEIGHT,
   GAME_WIDTH,
+  RENDER_SCALE,
   MAX_STROKES_PER_HOLE,
 } from "../config/constants";
-import { COURSES } from "./courses";
+import { drawLocalRound, legacyRound, resolveCourse, type CoursePick } from "./courses";
 import { simulateShot } from "./physics";
 import { MiniGolfBotController } from "./botController";
 import {
-  cloneCourseDef,
   createBallContainer,
   renderAimGuideGraphics,
   renderCourseStaticGraphics,
@@ -71,7 +71,7 @@ export class MiniGolfScene extends Phaser.Scene {
     blue: PlayerHoleState;
   };
 
-  private courseGraphics!: Phaser.GameObjects.Graphics;
+  private courseTexture!: Phaser.Textures.CanvasTexture;
   private dynamicGraphics!: Phaser.GameObjects.Graphics;
   private aimGraphics!: Phaser.GameObjects.Graphics;
   private movingObstacleGraphics!: Phaser.GameObjects.Graphics;
@@ -93,7 +93,8 @@ export class MiniGolfScene extends Phaser.Scene {
 
   private holeElapsedMs = 0;
   private holeGeneration = 0;
-  private activeCourse: CourseDef = cloneCourseDef(COURSES[0]);
+  private courseOrder!: CoursePick[];
+  private activeCourse!: CourseDef;
   private activeShotPlayback: ActiveShotPlayback | null = null;
   private botTurnPhase: {
     stage: "hesitating" | "aiming";
@@ -127,7 +128,8 @@ export class MiniGolfScene extends Phaser.Scene {
     this.botDifficulty = data.botDifficulty ?? "medium";
     this.callbacks = data.callbacks ?? {};
     this.localPlayerRole = data.localPlayerRole ?? "orange";
-    this.currentHoleIndex = 0;
+    this.courseOrder = this.mode === "online" ? data.courseOrder ?? legacyRound : drawLocalRound();
+    this.currentHoleIndex = data.holeIndex ?? 0;
     this.currentPlayer = "orange";
     this.isShotInProgress = false;
     this.isMatchOver = false;
@@ -139,7 +141,6 @@ export class MiniGolfScene extends Phaser.Scene {
     this.holeScores = { orange: [], blue: [] };
     this.holeElapsedMs = 0;
     this.holeGeneration = 0;
-    this.activeCourse = cloneCourseDef(COURSES[0]);
     this.activeShotPlayback = null;
     this.botTurnPhase = null;
     this.pendingDelayedAction = null;
@@ -148,7 +149,11 @@ export class MiniGolfScene extends Phaser.Scene {
   }
 
   public create(): void {
-    this.courseGraphics = this.add.graphics().setDepth(0);
+    this.cameras.main.setOrigin(0, 0).setZoom(RENDER_SCALE);
+    this.courseTexture = this.textures.createCanvas(
+      "fairway", GAME_WIDTH * RENDER_SCALE, GAME_HEIGHT * RENDER_SCALE
+    )!;
+    this.add.image(0, 0, "fairway").setOrigin(0).setScale(1 / RENDER_SCALE);
     this.movingObstacleGraphics = this.add.graphics().setDepth(5);
     this.dynamicGraphics = this.add.graphics().setDepth(8);
     this.aimGraphics = this.add.graphics().setDepth(18);
@@ -169,6 +174,7 @@ export class MiniGolfScene extends Phaser.Scene {
     );
 
     this.initHole(this.currentHoleIndex);
+    this.game.events.once(Phaser.Core.Events.POST_RENDER, () => this.callbacks.onCourseReady?.());
 
     this.input.on("pointerdown", this.handlePointerDown, this);
     this.input.on("pointermove", this.handlePointerMove, this);
@@ -181,7 +187,6 @@ export class MiniGolfScene extends Phaser.Scene {
     this.callbacks.onShotMotionChange?.(false);
     this.resetTurnAimToHole();
     this.callbacks.onTurnChange?.(this.currentPlayer);
-    this.callbacks.onHoleChange?.(this.currentHoleIndex);
     this.callbacks.onScoreUpdate?.(this.holeScores);
 
     this.checkBotTurn();
@@ -199,12 +204,6 @@ export class MiniGolfScene extends Phaser.Scene {
     this.bumperFlashTimer = 0;
     this.holeElapsedMs = 0;
 
-    this.activeCourse.walls = [];
-    this.activeCourse.bumpers = [];
-    this.activeCourse.surfaces = [];
-    this.activeCourse.movingObstacles = [];
-
-    this.courseGraphics?.clear();
     this.dynamicGraphics?.clear();
     this.aimGraphics?.clear();
     this.movingObstacleGraphics?.clear();
@@ -215,7 +214,7 @@ export class MiniGolfScene extends Phaser.Scene {
     this.holeGeneration += 1;
     this.clearHoleState();
     this.currentHoleIndex = holeIndex;
-    this.activeCourse = cloneCourseDef(COURSES[this.currentHoleIndex]);
+    this.activeCourse = resolveCourse(this.courseOrder[holeIndex]);
 
     const course = this.activeCourse;
     this.holeState = {
@@ -247,10 +246,14 @@ export class MiniGolfScene extends Phaser.Scene {
     this.blueBallContainer.setScale(1);
     this.blueBallContainer.setAlpha(1);
 
-    renderCourseStaticGraphics(this.courseGraphics, this.activeCourse, this.currentHoleIndex);
+    renderCourseStaticGraphics(this.courseTexture, course);
+    this.tweens.add({
+      targets: [this.orangeBallContainer, this.blueBallContainer],
+      scale: { from: 0.4, to: 1 }, duration: 380, ease: "Back.easeOut",
+    });
     this.renderDynamicFrame();
 
-    this.callbacks.onHoleChange?.(this.currentHoleIndex);
+    this.callbacks.onHoleChange?.(holeIndex, course);
     this.callbacks.onHoleStrokesChange?.({ orange: 0, blue: 0 });
   }
 
@@ -456,7 +459,7 @@ export class MiniGolfScene extends Phaser.Scene {
     ) {
       return;
     }
-    if (pointer.x < 0 || pointer.x > GAME_WIDTH || pointer.y < 0 || pointer.y > GAME_HEIGHT) {
+    if (pointer.x / RENDER_SCALE < 0 || pointer.x / RENDER_SCALE > GAME_WIDTH || pointer.y / RENDER_SCALE < 0 || pointer.y / RENDER_SCALE > GAME_HEIGHT) {
       return;
     }
 
@@ -483,8 +486,8 @@ export class MiniGolfScene extends Phaser.Scene {
         ? this.holeState.orange
         : this.holeState.blue;
     const dist = Math.hypot(
-      pointer.x - currentBall.ballPosition.x,
-      pointer.y - currentBall.ballPosition.y
+      pointer.x / RENDER_SCALE - currentBall.ballPosition.x,
+      pointer.y / RENDER_SCALE - currentBall.ballPosition.y
     );
     if (dist < 4) {
       return;
@@ -493,8 +496,8 @@ export class MiniGolfScene extends Phaser.Scene {
     const nextAngle = computeAngleTowardPoint(
       currentBall.ballPosition.x,
       currentBall.ballPosition.y,
-      pointer.x,
-      pointer.y,
+      pointer.x / RENDER_SCALE,
+      pointer.y / RENDER_SCALE,
       this.uiAimAngle
     );
     if (emitHaptic) {
@@ -530,7 +533,7 @@ export class MiniGolfScene extends Phaser.Scene {
       playerHole.strokes += 1;
 
       if (sim.waterHazard) {
-        playerHole.strokes += 1;
+        playerHole.strokes = Math.min(playerHole.strokes + 1, MAX_STROKES_PER_HOLE);
         playerHole.ballPosition = { ...playerHole.lastSafePosition };
         this.showWaterHazardBanner();
         this.callbacks.onAudioPlay?.("water");
@@ -565,7 +568,7 @@ export class MiniGolfScene extends Phaser.Scene {
           blue: this.holeState.blue.strokes,
         });
 
-        if (this.currentHoleIndex < COURSES.length - 1) {
+        if (this.currentHoleIndex < this.courseOrder.length - 1) {
           this.pendingDelayedAction = {
             remainingMs: NEXT_HOLE_DELAY_MS,
             callback: () => {
@@ -915,7 +918,7 @@ export class MiniGolfScene extends Phaser.Scene {
     this.hitBumperId = null;
     this.bumperFlashTimer = 0;
     this.currentPlayer = "orange";
-    this.currentHoleIndex = 0;
+    this.courseOrder = drawLocalRound();
     this.initHole(0);
     this.resetTurnAimToHole();
     this.callbacks.onShotMotionChange?.(false);

@@ -1,4 +1,13 @@
+"use client";
+
+import { useParams } from "next/navigation";
+import { GolfLoading } from "@/games/arcade/mini-golf-duel/components/GolfLoading";
+
 export default function GameLoading() {
+  const { gameId } = useParams<{ gameId: string }>();
+  if (gameId === "mini-golf-duel") {
+    return <div className="active-game-page relative"><GolfLoading /></div>;
+  }
   return (
     <div className="flex-1 flex flex-col items-center justify-center p-3 sm:p-6 w-full max-w-4xl mx-auto">
       <div className="w-full bg-white rounded-2xl border border-[#e6e3dc] overflow-hidden shadow-xs animate-pulse">

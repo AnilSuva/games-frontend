@@ -265,7 +265,7 @@ export const GAME_MANIFESTS: GameManifest[] = [
     title: "Mini Golf Duel",
     shortDescription: "Turn-based 2-player mini-golf arcade duel.",
     description:
-      "Play two-player mini golf online with a friend. Bank shots off the rails, avoid the water and finish three holes in the fewest strokes.",
+      "Play two-player mini golf online with a friend. Bank shots off the rails, avoid the water and finish nine random holes in the fewest strokes.",
     category: "arcade",
     engine: "phaser",
     status: "available",

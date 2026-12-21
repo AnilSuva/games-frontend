@@ -42,6 +42,7 @@ export interface AuthoritativeShotPayload {
 }
 
 export interface OnlineMiniGolfState {
+  courseOrder?: import("@/games/arcade/mini-golf-duel/game/courses").CoursePick[];
   currentHoleIndex: number;
   startingPlayer: MiniGolfPlayer;
   currentPlayer: MiniGolfPlayer;

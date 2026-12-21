@@ -9,7 +9,7 @@ import {
   MAX_STROKES_PER_HOLE,
   TOTAL_HOLES,
 } from "../src/games/arcade/mini-golf-duel/config/constants.ts";
-import { COURSES } from "../src/games/arcade/mini-golf-duel/game/courses.ts";
+import { COURSES, drawRound, resolveCourse } from "../src/games/arcade/mini-golf-duel/game/courses.ts";
 import {
   closestPointOnSegment,
   simulateShot,
@@ -38,13 +38,13 @@ test("Mini Golf Duel: Platform Registry & Cartridge Integration", () => {
   );
 });
 
-test("Mini Golf Duel: Geometry, 3 Courses, and Dimension Constants", () => {
+test("Mini Golf Duel: Geometry, 27 Courses, and Dimension Constants", () => {
   assert.equal(GAME_WIDTH, 380);
   assert.equal(GAME_HEIGHT, 600);
   assert.equal(BALL_RADIUS, 7);
   assert.equal(MAX_STROKES_PER_HOLE, 8);
-  assert.equal(TOTAL_HOLES, 3);
-  assert.equal(COURSES.length, 3);
+  assert.equal(TOTAL_HOLES, 9);
+  assert.equal(COURSES.length, 27);
 
   // Course 1: Garden Path
   const c1 = COURSES[0];
@@ -69,6 +69,53 @@ test("Mini Golf Duel: Geometry, 3 Courses, and Dimension Constants", () => {
   assert.equal(c3.par, 4);
   assert.ok(c3.surfaces.some((s) => s.type === "water"), "Water challenge must contain water hazards");
   assert.ok(c3.movingObstacles.length >= 1, "Water challenge must contain a moving hazard");
+});
+
+test("Rounds resolve consistently and never repeat a layout on rematch", () => {
+  const catalog = JSON.stringify(COURSES);
+  const first = drawRound();
+  const replay = drawRound(first.map(pick => pick.id));
+  assert.equal(new Set([...first, ...replay].map(pick => pick.id)).size, 18);
+  for (const pick of first) {
+    const course = resolveCourse(pick);
+    assert.deepEqual(course, resolveCourse(JSON.parse(JSON.stringify(pick))));
+    course.walls[0].p1.x = -1;
+  }
+  assert.equal(JSON.stringify(COURSES), catalog);
+});
+
+test("Both tees can reach the cup around fixed hazards, even at the offset limits", () => {
+  // Flood the dry, ball-width passages. Sweepers move, so only fixed obstacles count.
+  const step = 5;
+  for (const { id } of COURSES) {
+    for (const mirror of [false, true]) {
+      const variant = (offset) => resolveCourse({ id, mirror, teeOffset: 20 * offset, cupOffset: 16 * offset });
+      const course = variant(0);
+      const clear = (p) =>
+        !course.walls.some(w => vecDistance(p, closestPointOnSegment(w.p1, w.p2, p)) <= BALL_RADIUS) &&
+        !course.bumpers.some(b => vecDistance(b, p) <= b.radius + BALL_RADIUS) &&
+        !course.surfaces.some(s => s.type === "water" &&
+          p.x >= s.x && p.x <= s.x + s.width && p.y >= s.y && p.y <= s.y + s.height);
+
+      const key = ({ x, y }) => Math.round(y / step) * GAME_WIDTH + Math.round(x / step);
+      const queue = [{ x: Math.round(course.hole.x / step) * step, y: Math.round(course.hole.y / step) * step }];
+      const reached = new Set([key(queue[0])]);
+      for (const { x, y } of queue) {
+        for (const p of [{ x: x - step, y }, { x: x + step, y }, { x, y: y - step }, { x, y: y + step }]) {
+          if (p.x < 0 || p.x > GAME_WIDTH || p.y < 0 || p.y > GAME_HEIGHT) continue;
+          if (reached.has(key(p)) || !clear(p)) continue;
+          reached.add(key(p));
+          queue.push(p);
+        }
+      }
+      for (const offset of [-1, 0, 1]) {
+        const { startPositions, hole } = variant(offset);
+        for (const p of [startPositions.orange, startPositions.blue, hole]) {
+          assert.ok(clear(p) && reached.has(key(p)), `${id} blocked at ${p.x}, ${p.y}`);
+        }
+      }
+    }
+  }
 });
 
 test("Mini Golf Duel: Physics Math & Segment Projection", () => {
