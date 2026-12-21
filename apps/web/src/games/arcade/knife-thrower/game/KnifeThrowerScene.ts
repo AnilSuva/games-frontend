@@ -48,18 +48,6 @@ import { ArcadeJuiceController } from "@/games/arcade/common/arcadeJuice";
 const KNIFE_SCALE = 1 / TEX_SCALE;
 const TRUNK_SCALE = 1 / TEX_SCALE;
 
-interface ImpactRingFX {
-  x: number;
-  y: number;
-  startR: number;
-  endR: number;
-  color: number;
-  lineWidth: number;
-  timer: number;
-  duration: number;
-  isStarFlare?: boolean;
-}
-
 function prefersReducedMotion(): boolean {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
     return false;
@@ -111,8 +99,6 @@ export class KnifeThrowerScene extends Phaser.Scene {
   private sparkEmitter!: Phaser.GameObjects.Particles.ParticleEmitter;
   private woodChipEmitter!: Phaser.GameObjects.Particles.ParticleEmitter;
   private woodDustEmitter!: Phaser.GameObjects.Particles.ParticleEmitter;
-  private impactGraphics!: Phaser.GameObjects.Graphics;
-  private impactRings: ImpactRingFX[] = [];
   private roundBannerText!: Phaser.GameObjects.Text;
   private trunkRimGleam!: Phaser.GameObjects.Graphics;
   private juice: ArcadeJuiceController | null = null;
@@ -167,7 +153,6 @@ export class KnifeThrowerScene extends Phaser.Scene {
     this.cameras.main.setOrigin(0, 0).setZoom(RENDER_SCALE);
     this.sceneTimeSec = 0;
     this.hitStopTimer = 0;
-    this.impactRings = [];
 
     // 1. High-DPI Procedural Vector Textures
     createKnifeThrowerTextures(this);
@@ -192,9 +177,8 @@ export class KnifeThrowerScene extends Phaser.Scene {
       this.botController = new KnifeThrowerBot({ difficulty: this.difficulty });
     }
 
-    // 5. Particle Systems, Impact Shockwaves & Cosmetic Juice Controller
+    // 5. Particle Systems & Cosmetic Juice Controller
     this.createParticleSystems();
-    this.impactGraphics = this.add.graphics().setDepth(34);
     this.juice = new ArcadeJuiceController(this, { trailDepth: 19, sparkDepth: 36 });
     this.trunkRimGleam = this.add
       .graphics({ x: TRUNK_CENTER_X, y: TRUNK_CENTER_Y })
@@ -239,7 +223,6 @@ export class KnifeThrowerScene extends Phaser.Scene {
 
     const deltaSec = Math.min(delta / 1000, 0.05);
     this.sceneTimeSec += deltaSec;
-    this.updateImpactRings(deltaSec);
 
     if (this.isGameOver) return;
 
@@ -609,16 +592,11 @@ export class KnifeThrowerScene extends Phaser.Scene {
     this.inventories[player]--;
     this.callbacks.onKnifeInventoryChange?.(this.inventories);
 
-    // Visceral impact flash, shockwave ripples, sawdust cloud & rotating oak splinters
+    // Visceral sawdust cloud & rotating oak splinters at wood entry point
     const hitY =
       player === "orange"
         ? TRUNK_CENTER_Y + TRUNK_RADIUS - 8
         : TRUNK_CENTER_Y - TRUNK_RADIUS + 8;
-    const accentColor = player === "orange" ? COLOR_ORANGE : COLOR_BLUE;
-
-    this.spawnImpactRing(TRUNK_CENTER_X, hitY, 5, 34, 0xffffff, 2.8, 0.2, true);
-    this.spawnImpactRing(TRUNK_CENTER_X, hitY, 6, 42, accentColor, 2.2, 0.26, false);
-    this.spawnImpactRing(TRUNK_CENTER_X, TRUNK_CENTER_Y, TRUNK_RADIUS - 2, TRUNK_RADIUS + 18, 0xdca56d, 2.0, 0.26, false);
 
     this.woodChipEmitter.emitParticleAt(TRUNK_CENTER_X, hitY, 10);
     this.woodDustEmitter.emitParticleAt(TRUNK_CENTER_X, hitY, 7);
@@ -653,58 +631,6 @@ export class KnifeThrowerScene extends Phaser.Scene {
     // Check if BOTH players have exhausted all knives without clashing
     if (this.inventories.orange === 0 && this.inventories.blue === 0) {
       this.handleTrunkFull();
-    }
-  }
-
-  private spawnImpactRing(
-    x: number,
-    y: number,
-    startR: number,
-    endR: number,
-    color: number,
-    lineWidth: number,
-    duration: number,
-    isStarFlare = false
-  ): void {
-    this.impactRings.push({
-      x,
-      y,
-      startR,
-      endR,
-      color,
-      lineWidth,
-      timer: duration,
-      duration,
-      isStarFlare,
-    });
-  }
-
-  private updateImpactRings(deltaSec: number): void {
-    if (!this.impactGraphics) return;
-    this.impactGraphics.clear();
-
-    for (let i = this.impactRings.length - 1; i >= 0; i--) {
-      const ring = this.impactRings[i];
-      ring.timer -= deltaSec;
-      if (ring.timer <= 0) {
-        this.impactRings.splice(i, 1);
-        continue;
-      }
-
-      const progress = 1 - ring.timer / ring.duration;
-      const eased = 1 - Math.pow(1 - progress, 2.4);
-      const radius = ring.startR + (ring.endR - ring.startR) * eased;
-      const alpha = Math.max(0, 1 - progress);
-
-      if (ring.isStarFlare) {
-        this.impactGraphics.lineStyle(2, ring.color, alpha * 0.9);
-        const flareLen = radius * 0.65;
-        this.impactGraphics.lineBetween(ring.x - flareLen, ring.y, ring.x + flareLen, ring.y);
-        this.impactGraphics.lineBetween(ring.x, ring.y - flareLen * 0.65, ring.x, ring.y + flareLen * 0.65);
-      }
-
-      this.impactGraphics.lineStyle(ring.lineWidth * (1 - progress * 0.4), ring.color, alpha * 0.85);
-      this.impactGraphics.strokeCircle(ring.x, ring.y, radius);
     }
   }
 
@@ -858,7 +784,7 @@ export class KnifeThrowerScene extends Phaser.Scene {
     this.callbacks.onScoreChange?.(this.scores);
     this.callbacks.onRoundResult?.(winnerPlayer);
 
-    // Hit-stop impact freeze frame + metallic clash sparks & ring flare
+    // Hit-stop impact freeze frame + metallic clash sparks
     const reduced = prefersReducedMotion();
     if (!reduced) {
       this.hitStopTimer = 0.055;
@@ -869,8 +795,6 @@ export class KnifeThrowerScene extends Phaser.Scene {
         ? TRUNK_CENTER_Y + TRUNK_RADIUS - 8
         : TRUNK_CENTER_Y - TRUNK_RADIUS + 8;
 
-    this.spawnImpactRing(TRUNK_CENTER_X, contactY, 6, 52, 0xfef08a, 3.2, 0.28, true);
-    this.spawnImpactRing(TRUNK_CENTER_X, contactY, 4, 34, 0xffffff, 2.4, 0.2, false);
     this.sparkEmitter.emitParticleAt(TRUNK_CENTER_X, contactY, 22);
     this.juice?.spawnSparks(TRUNK_CENTER_X, contactY, 0xfef08a, 18, {
       minSpeed: 130,
@@ -956,7 +880,6 @@ export class KnifeThrowerScene extends Phaser.Scene {
   private shatterTrunk(): void {
     this.trunkDisk.setVisible(false);
     this.trunkShadow.setVisible(false);
-    this.spawnImpactRing(TRUNK_CENTER_X, TRUNK_CENTER_Y, 12, TRUNK_RADIUS * 1.45, 0xfef08a, 3.5, 0.34, true);
 
     // Detach and explode embedded knives
     for (const item of this.embeddedKnives) {
@@ -1258,8 +1181,6 @@ export class KnifeThrowerScene extends Phaser.Scene {
   private shutdown(): void {
     this.juice?.destroy();
     this.juice = null;
-    this.impactGraphics?.destroy();
-    this.impactRings = [];
     this.trunkRimGleam?.destroy();
     this.input.off("pointerdown");
     if (this.readyOrangeKnife) this.readyOrangeKnife.destroy();
