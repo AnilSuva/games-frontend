@@ -6,12 +6,17 @@ import { soundManager } from "@/platform/audio";
  */
 class DodgeArenaAudio {
   private ctx: AudioContext | null = null;
-  private isMuted = false;
+
+  private isAudioDisabled(): boolean {
+    return soundManager.isMuted();
+  }
 
   private getContext(): AudioContext | null {
-    if (typeof window === "undefined") return null;
+    if (typeof window === "undefined" || this.isAudioDisabled()) return null;
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
         this.ctx = new AudioCtx();
       }
@@ -24,7 +29,7 @@ class DodgeArenaAudio {
 
   public playCountdown(isFinal = false): void {
     const ctx = this.getContext();
-    if (!ctx || this.isMuted) return;
+    if (!ctx) return;
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -44,7 +49,7 @@ class DodgeArenaAudio {
 
   public playWarning(): void {
     const ctx = this.getContext();
-    if (!ctx || this.isMuted) return;
+    if (!ctx) return;
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -65,7 +70,7 @@ class DodgeArenaAudio {
 
   public playImpact(): void {
     const ctx = this.getContext();
-    if (!ctx || this.isMuted) return;
+    if (!ctx) return;
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -86,7 +91,7 @@ class DodgeArenaAudio {
 
   public playHit(): void {
     const ctx = this.getContext();
-    if (!ctx || this.isMuted) return;
+    if (!ctx) return;
 
     // Dual oscillator crunch
     const osc1 = ctx.createOscillator();
@@ -117,7 +122,7 @@ class DodgeArenaAudio {
 
   public playEliminated(): void {
     const ctx = this.getContext();
-    if (!ctx || this.isMuted) return;
+    if (!ctx) return;
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -138,7 +143,7 @@ class DodgeArenaAudio {
 
   public playBounce(): void {
     const ctx = this.getContext();
-    if (!ctx || this.isMuted) return;
+    if (!ctx) return;
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -155,6 +160,26 @@ class DodgeArenaAudio {
 
     osc.start();
     osc.stop(ctx.currentTime + 0.06);
+  }
+
+  public playWaveAdvance(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+
+    const notes = [523.25, 659.25, 783.99];
+    notes.forEach((freq, idx) => {
+      const startAt = ctx.currentTime + idx * 0.055;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, startAt);
+      gain.gain.setValueAtTime(0.11, startAt);
+      gain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.16);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(startAt);
+      osc.stop(startAt + 0.17);
+    });
   }
 
   public playVictory(): void {

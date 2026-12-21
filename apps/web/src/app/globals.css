@@ -895,8 +895,117 @@ button:disabled, [role="button"][aria-disabled="true"] {
   }
 }
 
+/* ── Dodge Arena GPU Animations ── */
+.dodge-card-enter {
+  animation: dodgeCardEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+@keyframes dodgeCardEnter {
+  0% {
+    transform: translate3d(0, 10px, 0) scale(0.95);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+.dodge-countdown-pop {
+  animation: dodgeCountdownPop 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+@keyframes dodgeCountdownPop {
+  0% {
+    transform: scale(0.55);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.dodge-countdown-ring {
+  animation: dodgeCountdownRing 720ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+@keyframes dodgeCountdownRing {
+  0% {
+    transform: scale(0.7);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+.dodge-hud-hit-a {
+  animation: dodgeHudHitA 280ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  will-change: transform;
+}
+.dodge-hud-hit-b {
+  animation: dodgeHudHitB 280ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  will-change: transform;
+}
+@keyframes dodgeHudHitA {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  25% {
+    transform: translate3d(-3px, 0, 0);
+  }
+  55% {
+    transform: translate3d(3px, 0, 0);
+  }
+  80% {
+    transform: translate3d(-1.5px, 0, 0);
+  }
+}
+@keyframes dodgeHudHitB {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  25% {
+    transform: translate3d(-3px, 0, 0);
+  }
+  55% {
+    transform: translate3d(3px, 0, 0);
+  }
+  80% {
+    transform: translate3d(-1.5px, 0, 0);
+  }
+}
+
+.dodge-wave-pop {
+  animation: dodgeWavePop 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform;
+}
+@keyframes dodgeWavePop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.1);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .catalog-grid-enter,
+  .dodge-card-enter,
+  .dodge-countdown-pop,
+  .dodge-countdown-ring,
+  .dodge-hud-hit-a,
+  .dodge-hud-hit-b,
+  .dodge-wave-pop,
   .typing-typo-shake-a,
   .typing-typo-shake-b,
   .typing-word-pop,

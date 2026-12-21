@@ -200,6 +200,10 @@ export function updateHazard(hazard: Hazard, dt: number): void {
           ? hazard.currentCoord >= hazard.targetCoord
           : hazard.currentCoord <= hazard.targetCoord;
 
+      if (hasReachedTarget) {
+        hazard.currentCoord = hazard.targetCoord;
+      }
+
       if (hasReachedTarget || hazard.elapsedMs >= hazard.activeDurationMs) {
         hazard.phase = "expired";
       }
@@ -327,8 +331,9 @@ export function createSweepingLaser(
 
   if (isHorizontal) {
     const sweepDown = prng.next() > 0.5;
-    const startCoord = sweepDown ? ARENA_TOP + 40 : ARENA_BOTTOM - 40;
-    const targetCoord = sweepDown ? ARENA_BOTTOM - 40 : ARENA_TOP + 40;
+    const edgeOffset = LASER_BEAM_WIDTH / 2;
+    const startCoord = sweepDown ? ARENA_TOP + edgeOffset : ARENA_BOTTOM - edgeOffset;
+    const targetCoord = sweepDown ? ARENA_BOTTOM - edgeOffset : ARENA_TOP + edgeOffset;
     const sweepDist = Math.abs(targetCoord - startCoord);
     const activeDurationMs = (sweepDist / sweepSpeed) * 1000 + 400;
 
@@ -384,8 +389,9 @@ export function createSweepingLaser(
     };
   } else {
     const sweepRight = prng.next() > 0.5;
-    const startCoord = sweepRight ? ARENA_LEFT + 40 : ARENA_RIGHT - 40;
-    const targetCoord = sweepRight ? ARENA_RIGHT - 40 : ARENA_LEFT + 40;
+    const edgeOffset = LASER_BEAM_WIDTH / 2;
+    const startCoord = sweepRight ? ARENA_LEFT + edgeOffset : ARENA_RIGHT - edgeOffset;
+    const targetCoord = sweepRight ? ARENA_RIGHT - edgeOffset : ARENA_LEFT + edgeOffset;
     const sweepDist = Math.abs(targetCoord - startCoord);
     const activeDurationMs = (sweepDist / sweepSpeed) * 1000 + 400;
 

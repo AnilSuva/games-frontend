@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { GameHostProps, IGameController } from "@/games/common/types";
 import { GameModeSelector, type GameModeOption } from "@/components/game-ui/GameModeSelector";
 import { GameResultPopup } from "@/components/game-ui/GameResultPopup";
@@ -11,11 +11,53 @@ import { soundManager } from "@/platform/audio";
 import { haptics } from "@/platform/haptics/haptics";
 import { createResultSoundGuard } from "@/games/common/resultSound";
 import { useOnlineDodgeArena } from "@/platform/multiplayer/useOnlineDodgeArena";
-import { GAME_HEIGHT, GAME_WIDTH } from "../config/balance";
+import { GAME_HEIGHT, GAME_WIDTH, WAVE_CONFIGURATIONS } from "../config/balance";
 import type { DodgeArenaScene } from "../game/DodgeArenaScene";
 import { dodgeAudio } from "../game/audio";
 import type { BotDifficulty, DodgePlayerColor, GameMode } from "../logic/types";
 import { recordBotMatchResult } from "@/platform/storage/gameStatsStore";
+
+const subscribeSound = (listener: () => void) => soundManager.subscribe(listener);
+const getSoundEnabledSnapshot = () => !soundManager.isMuted();
+const getSoundEnabledServerSnapshot = () => true;
+
+function getWaveTierMeta(wave: number): { label: string; badgeClass: string; textClass: string } {
+  const cfg = WAVE_CONFIGURATIONS.find((w) => w.waveNumber === wave) ?? WAVE_CONFIGURATIONS[0];
+  const label = cfg.name.includes(" - ") ? cfg.name.split(" - ")[1] : cfg.name;
+  if (wave >= 5) {
+    return {
+      label,
+      badgeClass: "border-red-500/70 bg-red-950/60 shadow-[0_0_12px_rgba(239,68,68,0.28)]",
+      textClass: "text-red-400",
+    };
+  }
+  if (wave === 4) {
+    return {
+      label,
+      badgeClass: "border-orange-500/60 bg-orange-950/45 shadow-[0_0_10px_rgba(249,115,22,0.22)]",
+      textClass: "text-orange-400",
+    };
+  }
+  if (wave === 3) {
+    return {
+      label,
+      badgeClass: "border-amber-500/55 bg-amber-950/40",
+      textClass: "text-amber-300",
+    };
+  }
+  if (wave === 2) {
+    return {
+      label,
+      badgeClass: "border-sky-500/45 bg-slate-950/75",
+      textClass: "text-sky-300",
+    };
+  }
+  return {
+    label,
+    badgeClass: "border-slate-700/80 bg-slate-950/75",
+    textClass: "text-amber-400",
+  };
+}
 
 const DODGE_ARENA_MODES: GameModeOption[] = [
   { id: "1v1", label: "Local 1v1" },
@@ -89,12 +131,20 @@ export default function DodgeArenaGame({
 
   // Match HUD state
   const [lives, setLives] = useState<{ orange: number; blue: number }>({ orange: 3, blue: 3 });
+  const prevLivesRef = useRef<{ orange: number; blue: number }>({ orange: 3, blue: 3 });
+  const [hitPulse, setHitPulse] = useState<{ orange: number; blue: number }>({ orange: 0, blue: 0 });
   const [currentWave, setCurrentWave] = useState<number>(1);
   const [wavePulse, setWavePulse] = useState<boolean>(false);
   const [matchSeconds, setMatchSeconds] = useState<number>(0);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [isMatchStarted, setIsMatchStarted] = useState<boolean>(false);
   const [gameOverResult, setGameOverResult] = useState<DodgePlayerColor | "draw" | null>(null);
+
+  const soundEnabled = useSyncExternalStore(
+    subscribeSound,
+    getSoundEnabledSnapshot,
+    getSoundEnabledServerSnapshot
+  );
 
   // Online Ready Handshake
   const [isPhaserReady, setIsPhaserReady] = useState<boolean>(false);
@@ -233,7 +283,9 @@ export default function DodgeArenaGame({
         setInModeSelection(false);
         setIsPopupDismissed(false);
         setGameOverResult(null);
+        prevLivesRef.current = { orange: 3, blue: 3 };
         setLives({ orange: 3, blue: 3 });
+        setHitPulse({ orange: 0, blue: 0 });
         setCurrentWave(1);
         setMatchSeconds(0);
         setIsPhaserReady(false);
@@ -249,7 +301,9 @@ export default function DodgeArenaGame({
         setInModeSelection(false);
         setIsPopupDismissed(false);
         setGameOverResult(null);
+        prevLivesRef.current = { orange: 3, blue: 3 };
         setLives({ orange: 3, blue: 3 });
+        setHitPulse({ orange: 0, blue: 0 });
         setCurrentWave(1);
         setMatchSeconds(0);
         setIsPhaserReady(false);
@@ -272,7 +326,9 @@ export default function DodgeArenaGame({
     setInModeSelection(false);
     setIsPopupDismissed(false);
     setGameOverResult(null);
+    prevLivesRef.current = { orange: 3, blue: 3 };
     setLives({ orange: 3, blue: 3 });
+    setHitPulse({ orange: 0, blue: 0 });
     setCurrentWave(1);
     setMatchSeconds(0);
     setIsPhaserReady(false);
@@ -301,7 +357,9 @@ export default function DodgeArenaGame({
     setInModeSelection(true);
     setIsPopupDismissed(false);
     setGameOverResult(null);
+    prevLivesRef.current = { orange: 3, blue: 3 };
     setLives({ orange: 3, blue: 3 });
+    setHitPulse({ orange: 0, blue: 0 });
     setCurrentWave(1);
     setMatchSeconds(0);
     setIsPhaserReady(false);
@@ -323,15 +381,18 @@ export default function DodgeArenaGame({
     botResultRecordedRef.current = false;
     setIsPopupDismissed(false);
     setGameOverResult(null);
+    prevLivesRef.current = { orange: 3, blue: 3 };
     setLives({ orange: 3, blue: 3 });
+    setHitPulse({ orange: 0, blue: 0 });
     setCurrentWave(1);
     setMatchSeconds(0);
     countdownRef.current = null;
     isMatchStartedRef.current = false;
     setIsMatchStarted(false);
     clearTimers();
+    sceneRef.current?.restartGame(selectedMode, difficulty, undefined, false);
     startCountdown(() => {
-      sceneRef.current?.restartGame(selectedMode, difficulty);
+      sceneRef.current?.startMatch();
       callbacksRef.current.onLifecycleChange?.("playing");
     });
   }, [clearTimers, difficulty, online, selectedMode, startCountdown]);
@@ -434,6 +495,14 @@ export default function DodgeArenaGame({
           },
           callbacks: {
             onLivesUpdate: (updatedLives: { orange: number; blue: number }) => {
+              const prev = prevLivesRef.current;
+              if (updatedLives.orange < prev.orange) {
+                setHitPulse((p) => ({ ...p, orange: p.orange + 1 }));
+              }
+              if (updatedLives.blue < prev.blue) {
+                setHitPulse((p) => ({ ...p, blue: p.blue + 1 }));
+              }
+              prevLivesRef.current = updatedLives;
               setLives(updatedLives);
             },
             onWaveUpdate: (wave: number) => {
@@ -617,7 +686,9 @@ export default function DodgeArenaGame({
     ) {
       setIsPopupDismissed(false);
       setGameOverResult(null);
+      prevLivesRef.current = { orange: 3, blue: 3 };
       setLives({ orange: 3, blue: 3 });
+      setHitPulse({ orange: 0, blue: 0 });
       setCurrentWave(1);
       setMatchSeconds(0);
       clearTimers();
@@ -666,17 +737,39 @@ export default function DodgeArenaGame({
     return "Orange";
   })();
 
+  const waveMeta = getWaveTierMeta(currentWave);
+  const modePillLabel =
+    selectedMode === "bot"
+      ? `You vs Bot · ${difficulty}`
+      : selectedMode === "online"
+      ? "Online Duel"
+      : "Local 1v1";
+
+  const blueHitClass =
+    hitPulse.blue === 0 ? "" : hitPulse.blue % 2 === 1 ? "dodge-hud-hit-a" : "dodge-hud-hit-b";
+  const orangeHitClass =
+    hitPulse.orange === 0 ? "" : hitPulse.orange % 2 === 1 ? "dodge-hud-hit-a" : "dodge-hud-hit-b";
+
   return (
     <div
       className={`relative w-full h-full min-h-0 flex flex-col items-center select-none overflow-hidden bg-[#070a14] touch-none ${
         inModeSelection || isOnlineLobby
           ? "justify-center p-4 sm:p-6"
-          : "justify-between p-0.5 sm:p-2 gap-1 sm:gap-1.5"
+          : "justify-between p-1 sm:p-2 gap-1 sm:gap-1.5"
       }`}
     >
+      {/* Ambient Dual-Player Radial Arena Glows */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+        <div className="absolute -top-28 left-1/2 -translate-x-1/2 w-[520px] h-[280px] rounded-full bg-blue-600/12 blur-[100px]" />
+        <div className="absolute -bottom-28 left-1/2 -translate-x-1/2 w-[520px] h-[280px] rounded-full bg-orange-600/12 blur-[100px]" />
+        {currentWave >= 4 && !inModeSelection && !isOnlineLobby && (
+          <div className="absolute inset-0 bg-red-600/[0.04] transition-opacity duration-700" />
+        )}
+      </div>
+
       {/* 1. Mode Selection Screen */}
       {inModeSelection && (
-        <div className="w-full flex items-center justify-center p-3 sm:p-4 z-20">
+        <div className="relative w-full flex items-center justify-center p-3 sm:p-4 z-20">
           <GameModeSelector
             gameTitle="Dodge Arena"
             modes={DODGE_ARENA_MODES}
@@ -689,7 +782,7 @@ export default function DodgeArenaGame({
 
       {/* 2. Online Lobby Screen */}
       {!inModeSelection && isOnlineLobby && (
-        <div className="w-full max-w-sm sm:max-w-md md:max-w-lg mx-auto px-4 py-6 z-20">
+        <div className="relative w-full max-w-sm sm:max-w-md md:max-w-lg mx-auto px-4 py-6 z-20">
           <OnlineMatchLobby
             gameTitle="Dodge Arena"
             connectionState={online.connectionState}
@@ -703,14 +796,24 @@ export default function DodgeArenaGame({
         </div>
       )}
 
-      {/* 3. In-Game Single-Row Top HUD + Pixel-Exact Stage */}
+      {/* 3. In-Game Single-Row Tactical HUD + Pixel-Exact Stage */}
       {!inModeSelection && !isOnlineLobby && (
         <>
-          <div className="w-full max-w-[520px] h-9 shrink-0 flex items-center justify-between gap-1.5 px-2 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-md z-20">
-            {/* Blue Lives */}
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="w-2 h-2 rounded-full bg-[#3b82f6] shrink-0" />
-              <span className="text-[11px] font-bold text-blue-300 truncate">{bluePlayerLabel}</span>
+          <div className="relative w-full max-w-[520px] h-10 shrink-0 flex items-center justify-between gap-1 sm:gap-1.5 px-1.5 sm:px-2 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-[0_6px_20px_rgba(0,0,0,0.45)] z-20">
+            {/* Blue Lives Pill */}
+            <div
+              className={`flex items-center gap-1 sm:gap-1.5 min-w-0 px-1.5 py-0.5 rounded-lg bg-slate-950/60 border border-blue-500/25 ${blueHitClass}`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 transition-all ${
+                  lives.blue > 0
+                    ? "bg-[#3b82f6] shadow-[0_0_8px_rgba(59,130,246,0.9)]"
+                    : "bg-slate-600 opacity-50"
+                }`}
+              />
+              <span className="text-[11px] font-bold text-blue-300 truncate max-w-[56px] sm:max-w-none">
+                {bluePlayerLabel}
+              </span>
               <div className="flex items-center gap-0.5 shrink-0">
                 {[1, 2, 3].map((num) => (
                   <HeartIcon key={num} filled={lives.blue >= num} color="blue" />
@@ -718,30 +821,67 @@ export default function DodgeArenaGame({
               </div>
             </div>
 
-            {/* Compact Wave + Clock */}
+            {/* Center Wave + Match Clock Capsule */}
             <div
-              className={`flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-slate-950/70 border transition-transform duration-300 shrink-0 ${
-                wavePulse ? "scale-105 border-amber-400/90" : "scale-100 border-slate-700/80"
+              className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-0.5 rounded-lg border transition-colors duration-300 shrink-0 ${waveMeta.badgeClass} ${
+                wavePulse ? "dodge-wave-pop" : ""
               }`}
             >
-              <span className="text-[10px] font-black tracking-wider text-amber-400 uppercase font-mono">
+              <span className={`text-[10px] font-black tracking-wider uppercase font-mono ${waveMeta.textClass}`}>
                 W{currentWave}
               </span>
+              <span className="hidden sm:inline text-[9px] font-semibold uppercase tracking-wider text-slate-400">
+                {waveMeta.label}
+              </span>
+              <span className="h-2.5 w-px bg-slate-700/80" />
               <span className="text-[11px] font-mono font-bold text-slate-100 tabular-nums">
                 {formatTime(matchSeconds)}
               </span>
             </div>
 
-            {/* Orange Lives + Modes Chip */}
-            <div className="flex items-center gap-1.5 shrink-0">
-              <div className="flex items-center gap-0.5 shrink-0">
-                {[3, 2, 1].map((num) => (
-                  <HeartIcon key={num} filled={lives.orange >= num} color="orange" />
-                ))}
+            {/* Orange Lives Pill + Quick Actions */}
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+              <div
+                className={`flex items-center gap-1 sm:gap-1.5 px-1.5 py-0.5 rounded-lg bg-slate-950/60 border border-orange-500/25 ${orangeHitClass}`}
+              >
+                <div className="flex items-center gap-0.5 shrink-0">
+                  {[3, 2, 1].map((num) => (
+                    <HeartIcon key={num} filled={lives.orange >= num} color="orange" />
+                  ))}
+                </div>
+                <span className="text-[11px] font-bold text-orange-300 truncate max-w-[56px] sm:max-w-none">
+                  {orangePlayerLabel}
+                </span>
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 transition-all ${
+                    lives.orange > 0
+                      ? "bg-[#f97316] shadow-[0_0_8px_rgba(249,115,22,0.9)]"
+                      : "bg-slate-600 opacity-50"
+                  }`}
+                />
               </div>
-              <span className="text-[11px] font-bold text-orange-300 truncate">
-                {orangePlayerLabel}
-              </span>
+
+              <TactileSurface
+                as="button"
+                type="button"
+                onClick={() => {
+                  soundManager.toggleMute();
+                }}
+                className="w-7 h-7 grid place-items-center rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-600/80 text-slate-300 hover:text-white cursor-pointer shrink-0 transition-colors"
+                aria-label={soundEnabled ? "Mute audio" : "Unmute audio"}
+                title={soundEnabled ? "Mute audio" : "Unmute audio"}
+              >
+                {soundEnabled ? (
+                  <svg className="w-3.5 h-3.5 relative z-10" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 010 7.07M18.36 5.64a9 9 0 010 12.72" />
+                  </svg>
+                ) : (
+                  <svg className="w-3.5 h-3.5 relative z-10 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM22 9l-6 6M16 9l6 6" />
+                  </svg>
+                )}
+              </TactileSurface>
+
               <TactileSurface
                 as="button"
                 type="button"
@@ -749,7 +889,7 @@ export default function DodgeArenaGame({
                   haptics.tap();
                   handleBackToModeSelect();
                 }}
-                className="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600/80 text-[10px] font-semibold text-slate-200 cursor-pointer shrink-0"
+                className="px-2 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-600/80 text-[10px] font-semibold text-slate-200 cursor-pointer shrink-0 transition-colors"
                 aria-label="Change Mode"
               >
                 Modes
@@ -759,7 +899,7 @@ export default function DodgeArenaGame({
 
           <AspectRatioStage
             aspectRatio={GAME_WIDTH / GAME_HEIGHT}
-            frameClassName="rounded-2xl overflow-hidden bg-[#0f172a] shadow-[0_0_35px_rgba(0,0,0,0.85)]"
+            frameClassName="rounded-2xl overflow-hidden bg-[#0f172a] shadow-[0_0_38px_rgba(0,0,0,0.88)]"
             borderOverlayClassName="border border-slate-700/80 ring-1 ring-white/10"
             onStageResize={() => {
               phaserGameRef.current?.scale.refresh();
@@ -775,98 +915,174 @@ export default function DodgeArenaGame({
               </div>
             )}
 
-            {/* Gameplay Instructions & Objective Overlay */}
+            {/* Pre-Match Briefing & Animated Countdown Overlay */}
             {!isMatchStarted && (
               <div
-                className="absolute inset-0 z-35 flex flex-col items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-[2px] transition-opacity duration-300 cursor-pointer"
+                className="absolute inset-0 z-35 flex flex-col items-center justify-center p-3 sm:p-4 bg-slate-950/65 backdrop-blur-[3px] transition-opacity duration-300 cursor-pointer"
                 onClick={handleStartImmediately}
               >
                 <div
-                  className="relative w-full max-w-xs rounded-2xl bg-slate-900/95 border border-slate-700/80 p-3.5 sm:p-4 shadow-2xl text-center flex flex-col items-center pointer-events-auto"
+                  className="dodge-card-enter relative w-full max-w-[312px] rounded-2xl bg-slate-900/95 border border-slate-700/90 p-3.5 sm:p-4 shadow-[0_20px_50px_rgba(0,0,0,0.75)] text-center flex flex-col items-center pointer-events-auto overflow-hidden"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-[10px] font-bold text-amber-300 tracking-wider uppercase mb-2">
-                    <span>Survival Arena</span>
+                  {/* Subtle top glow accent */}
+                  <div
+                    className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-amber-500/12 to-transparent"
+                    aria-hidden="true"
+                  />
+
+                  <div className="relative z-10 flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-[10px] font-bold text-amber-300 tracking-wider uppercase mb-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+                    <span>{modePillLabel}</span>
                   </div>
 
-                  <h2 className="text-base font-black text-white tracking-wide uppercase">
+                  <h2 className="relative z-10 text-base sm:text-lg font-black text-white tracking-wide uppercase">
                     Dodge Arena
                   </h2>
 
-                  <p className="text-xs text-slate-300 mt-1 mb-3 font-medium leading-relaxed">
-                    Avoid the hazards. Survive longer than your opponent!
+                  <p className="relative z-10 text-[11px] sm:text-xs text-slate-300 mt-0.5 mb-2.5 font-medium leading-snug">
+                    Read the telegraphs, outmaneuver hazards, and preserve your 3 hearts.
                   </p>
 
-                  <div className="w-full bg-slate-800/80 border border-slate-700/60 rounded-xl p-2.5 text-left mb-3 flex flex-col gap-2">
-                    <div className="flex items-start gap-2">
-                      <span className="text-xs">🖥️</span>
-                      <div>
-                        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                  {/* Compact Hazard Visual Legend */}
+                  <div className="relative z-10 w-full grid grid-cols-3 gap-1.5 mb-2.5">
+                    <div className="flex flex-col items-center gap-1 rounded-xl bg-slate-800/75 border border-slate-700/60 px-1.5 py-2">
+                      <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none">
+                        <circle cx="12" cy="12" r="8.5" stroke="#ef4444" strokeWidth="1.8" strokeDasharray="4 2.5" />
+                        <circle cx="12" cy="12" r="4" stroke="#f59e0b" strokeWidth="1.5" />
+                        <circle cx="12" cy="12" r="1.8" fill="#fbbf24" />
+                      </svg>
+                      <span className="text-[10px] font-bold text-slate-200 leading-none">Strike</span>
+                      <span className="text-[9px] text-slate-400 leading-none">Blast zone</span>
+                    </div>
+
+                    <div className="flex flex-col items-center gap-1 rounded-xl bg-slate-800/75 border border-slate-700/60 px-1.5 py-2">
+                      <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none">
+                        <line x1="2" y1="12" x2="8" y2="12" stroke="#ef4444" strokeWidth="3" strokeLinecap="round" />
+                        <rect x="9" y="5" width="6" height="14" rx="1.5" fill="#10b981" fillOpacity="0.25" stroke="#34d399" strokeWidth="1.2" />
+                        <line x1="16" y1="12" x2="22" y2="12" stroke="#ef4444" strokeWidth="3" strokeLinecap="round" />
+                      </svg>
+                      <span className="text-[10px] font-bold text-slate-200 leading-none">Laser</span>
+                      <span className="text-[9px] text-emerald-400 leading-none">Green safe gap</span>
+                    </div>
+
+                    <div className="flex flex-col items-center gap-1 rounded-xl bg-slate-800/75 border border-slate-700/60 px-1.5 py-2">
+                      <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none">
+                        <circle cx="12" cy="12" r="6" fill="#d97706" stroke="#fef08a" strokeWidth="1.5" />
+                        <circle cx="12" cy="12" r="2.2" fill="#ffffff" />
+                        <path d="M5 17l3-3M16 8l3-3" stroke="#f59e0b" strokeWidth="1.4" strokeLinecap="round" />
+                      </svg>
+                      <span className="text-[10px] font-bold text-slate-200 leading-none">Orb</span>
+                      <span className="text-[9px] text-slate-400 leading-none">Ricochets</span>
+                    </div>
+                  </div>
+
+                  {/* Controls Summary Card */}
+                  <div className="relative z-10 w-full bg-slate-800/70 border border-slate-700/60 rounded-xl p-2.5 text-left mb-3 flex flex-col gap-1.5">
+                    <div className="flex items-center gap-2">
+                      <span className="w-6 h-6 rounded-lg bg-slate-900/90 border border-slate-700 flex items-center justify-center text-slate-300 shrink-0">
+                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                          <rect x="3" y="6" width="18" height="12" rx="2" />
+                          <path strokeLinecap="round" d="M7 10h2M11 10h2M15 10h2M8 14h8" />
+                        </svg>
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider leading-none">
                           Desktop
                         </p>
-                        <p className="text-[11px] text-slate-200 font-medium">
-                          WASD / Arrow Keys / Click &amp; Hold Mouse
+                        <p className="text-[11px] text-slate-200 font-medium mt-0.5 leading-tight">
+                          WASD / Arrow Keys / Click &amp; Hold
                         </p>
                       </div>
                     </div>
+
                     <div className="h-px bg-slate-700/50" />
-                    <div className="flex items-start gap-2">
-                      <span className="text-xs">📱</span>
-                      <div>
-                        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                          Mobile
+
+                    <div className="flex items-center gap-2">
+                      <span className="w-6 h-6 rounded-lg bg-slate-900/90 border border-slate-700 flex items-center justify-center text-slate-300 shrink-0">
+                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                          <circle cx="12" cy="12" r="7" />
+                          <circle cx="12" cy="12" r="2.5" fill="currentColor" />
+                        </svg>
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider leading-none">
+                          Touch
                         </p>
-                        <p className="text-[11px] text-slate-200 font-medium">
-                          Touch / Virtual Joystick
+                        <p className="text-[11px] text-slate-200 font-medium mt-0.5 leading-tight">
+                          Touch &amp; Drag Virtual Stick
                         </p>
                       </div>
                     </div>
+
                     {selectedMode === "1v1" && (
                       <>
                         <div className="h-px bg-slate-700/50" />
-                        <p className="text-[10px] text-amber-300 font-semibold text-center">
-                          Orange (Bottom Half) • Blue (Top Half)
+                        <p className="text-[10px] font-semibold text-center text-slate-300">
+                          <span className="text-orange-400">Orange</span> (WASD / Bottom) ·{" "}
+                          <span className="text-blue-400">Blue</span> (Arrows / Top)
                         </p>
                       </>
                     )}
                   </div>
 
-                  <div className="flex flex-col items-center gap-1">
-                    {countdown !== null ? (
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs text-slate-400 font-mono">Match starts in:</span>
-                        <span className="text-xl font-black text-amber-400 font-mono animate-pulse">
-                          {countdown === 0 ? "GO!" : countdown}
+                  {/* Animated Countdown & CTA */}
+                  <div className="relative z-10 w-full flex flex-col items-center gap-2">
+                    {selectedMode === "online" && countdown === null ? (
+                      <div className="flex flex-col items-center gap-1.5 py-1">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300 font-mono">
+                          {!isPhaserReady ? "Initializing Arena..." : "Syncing Players"}
                         </span>
+                        <div className="flex items-center gap-2.5 text-[10px] font-mono">
+                          <span className={isPhaserReady ? "text-emerald-400" : "text-slate-400"}>
+                            You: {isPhaserReady ? "Ready ✓" : "Loading"}
+                          </span>
+                          <span className="text-slate-600">•</span>
+                          <span className={isRemoteReady ? "text-emerald-400" : "text-amber-300"}>
+                            Rival: {isRemoteReady ? "Ready ✓" : "Syncing..."}
+                          </span>
+                        </div>
+                      </div>
+                    ) : countdown !== null ? (
+                      <div className="relative flex items-center justify-center gap-2.5 py-0.5">
+                        <span className="text-[11px] text-slate-400 font-mono uppercase tracking-wider">
+                          Launching in
+                        </span>
+                        <div className="relative w-10 h-10 flex items-center justify-center">
+                          <span
+                            key={`ring-${countdown}`}
+                            className="dodge-countdown-ring absolute inset-0 rounded-full border-2 border-amber-400/70"
+                            aria-hidden="true"
+                          />
+                          <span
+                            key={`num-${countdown}`}
+                            className="dodge-countdown-pop text-2xl font-black text-amber-400 font-mono drop-shadow-[0_0_12px_rgba(251,191,36,0.75)]"
+                          >
+                            {countdown === 0 ? "GO!" : countdown}
+                          </span>
+                        </div>
                       </div>
                     ) : (
                       <span className="text-xs text-slate-400 font-mono animate-pulse">
                         Priming Arena...
                       </span>
                     )}
+
                     {selectedMode !== "online" && (
                       <TactileSurface
                         as="button"
                         type="button"
+                        rippleColor="rgba(255, 255, 255, 0.25)"
                         onClick={() => {
                           haptics.tap();
                           handleStartImmediately();
                         }}
-                        className="mt-1 px-2 py-0.5 rounded-md text-[10px] text-amber-400 hover:text-amber-300 underline cursor-pointer"
+                        className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 active:scale-[0.99] text-slate-950 font-extrabold text-xs uppercase tracking-wider shadow-[0_6px_18px_rgba(249,115,22,0.35)] cursor-pointer transition-all"
                       >
-                        Tap here to start immediately
+                        <span className="relative z-10">Start Immediately</span>
                       </TactileSurface>
                     )}
                   </div>
-                </div>
-              </div>
-            )}
-
-            {/* Large Countdown Overlay when instruction is dismissed */}
-            {countdown !== null && isMatchStarted && (
-              <div className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none">
-                <div className="text-6xl font-black text-amber-400 drop-shadow-[0_0_25px_rgba(251,191,36,0.9)] animate-pulse font-mono">
-                  {countdown === 0 ? "GO!" : countdown}
                 </div>
               </div>
             )}
@@ -903,6 +1119,36 @@ export default function DodgeArenaGame({
                     : effectiveGameOverResult === "orange"
                     ? "#f97316"
                     : "#3b82f6"
+                }
+                summary={
+                  <div className="grid grid-cols-3 gap-1.5 px-2 py-2 bg-[#faf9f6] border border-[#e6e3dc] rounded-xl text-center">
+                    <div>
+                      <p className="text-[9px] uppercase tracking-wider text-[#6b665f] font-semibold">
+                        Survived
+                      </p>
+                      <p className="text-xs font-mono font-bold text-[#1c1917] tabular-nums mt-0.5">
+                        {formatTime(matchSeconds)}
+                      </p>
+                    </div>
+                    <div className="border-x border-[#e6e3dc]">
+                      <p className="text-[9px] uppercase tracking-wider text-[#6b665f] font-semibold">
+                        Wave
+                      </p>
+                      <p className="text-xs font-mono font-bold text-[#1c1917] mt-0.5">
+                        W{currentWave}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[9px] uppercase tracking-wider text-[#6b665f] font-semibold">
+                        Hearts
+                      </p>
+                      <p className="text-xs font-mono font-bold text-[#1c1917] mt-0.5">
+                        <span className="text-[#e0530a]">{lives.orange}</span>
+                        <span className="text-[#9c978e] mx-0.5">-</span>
+                        <span className="text-[#2563eb]">{lives.blue}</span>
+                      </p>
+                    </div>
+                  </div>
                 }
                 playAgainText={
                   selectedMode === "online"

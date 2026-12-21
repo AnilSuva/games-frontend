@@ -14,6 +14,7 @@ import {
   GAME_WIDTH,
   INITIAL_LIVES,
   INVULNERABILITY_DURATION_MS,
+  LASER_BEAM_WIDTH,
   PLAYER_MAX_SPEED,
   PLAYER_RADIUS,
   STRIKE_RADIUS_BASE,
@@ -334,6 +335,106 @@ test("Laser Hazard Fairness: Schedule prevents simultaneous laser traps and prot
       );
     }
   }
+});
+
+test("Laser Tile Bounds: Sweeping laser starts at first tile and ends at last tile across both axes", () => {
+  const edgeOffset = LASER_BEAM_WIDTH / 2;
+  let seenHorizontalDown = false;
+  let seenHorizontalUp = false;
+  let seenVerticalRight = false;
+  let seenVerticalLeft = false;
+
+  for (let seed = 1; seed <= 80; seed++) {
+    const prng = new SeededPRNG(seed);
+    const laser = createSweepingLaser(`laser-${seed}`, prng, 1000, 220, 100);
+
+    if (laser.orientation === "horizontal") {
+      if (laser.direction === 1) {
+        seenHorizontalDown = true;
+        assert.equal(laser.startY, ARENA_TOP + edgeOffset, "Top-down laser should start flush in first tile");
+        assert.equal(laser.targetCoord, ARENA_BOTTOM - edgeOffset, "Top-down laser should end flush in last tile");
+      } else {
+        seenHorizontalUp = true;
+        assert.equal(laser.startY, ARENA_BOTTOM - edgeOffset, "Bottom-up laser should start flush in last tile");
+        assert.equal(laser.targetCoord, ARENA_TOP + edgeOffset, "Bottom-up laser should end flush in first tile");
+      }
+    } else {
+      if (laser.direction === 1) {
+        seenVerticalRight = true;
+        assert.equal(laser.startX, ARENA_LEFT + edgeOffset, "Left-right laser should start flush in first tile");
+        assert.equal(laser.targetCoord, ARENA_RIGHT - edgeOffset, "Left-right laser should end flush in last tile");
+      } else {
+        seenVerticalLeft = true;
+        assert.equal(laser.startX, ARENA_RIGHT - edgeOffset, "Right-left laser should start flush in last tile");
+        assert.equal(laser.targetCoord, ARENA_LEFT + edgeOffset, "Right-left laser should end flush in first tile");
+      }
+    }
+
+    if (seenHorizontalDown && seenHorizontalUp && seenVerticalRight && seenVerticalLeft) {
+      break;
+    }
+  }
+
+  assert.ok(seenHorizontalDown && seenHorizontalUp, "Should cover both horizontal sweep directions");
+  assert.ok(seenVerticalRight && seenVerticalLeft, "Should cover both vertical sweep directions");
+});
+
+test("Laser Tile Bounds: Sweeping laser covers wall-hugging players in first and last tiles", () => {
+  // Deterministic horizontal top->bottom laser (avoid safe gaps by testing x at far corner outside gaps)
+  let hLaser = null;
+  for (let seed = 1; seed <= 50; seed++) {
+    const candidate = createSweepingLaser("h-edge", new SeededPRNG(seed), 500, 250, 96);
+    if (candidate.orientation === "horizontal" && candidate.direction === 1) {
+      hLaser = candidate;
+      break;
+    }
+  }
+  assert.ok(hLaser, "Expected a top-down horizontal laser");
+
+  hLaser.phase = "active";
+  // Pick an X coordinate outside both safe gaps
+  const solidX = hLaser.safeGaps[0].start > ARENA_LEFT + PLAYER_RADIUS + 4
+    ? ARENA_LEFT + PLAYER_RADIUS
+    : ARENA_RIGHT - PLAYER_RADIUS;
+
+  const topWallPlayer = {
+    color: "blue",
+    x: solidX,
+    y: ARENA_TOP + PLAYER_RADIUS,
+    vx: 0,
+    vy: 0,
+    facingAngle: 0,
+    lives: 3,
+    isAlive: true,
+    isInvulnerable: false,
+    invulnerableTimeRemainingMs: 0,
+  };
+  assert.equal(
+    checkHazardCollision(hLaser, topWallPlayer),
+    true,
+    "Laser starting in first tile must hit a player hugging the top wall"
+  );
+
+  // Advance until the laser reaches the last tile
+  for (let i = 0; i < 300 && hLaser.phase === "active"; i++) {
+    const prevCoord = hLaser.currentCoord;
+    updateHazard(hLaser, 1 / 60);
+    if (hLaser.phase === "expired") {
+      assert.equal(hLaser.currentCoord, hLaser.targetCoord, "Laser should clamp cleanly at targetCoord on completion");
+      assert.ok(prevCoord <= hLaser.targetCoord);
+    }
+  }
+  assert.equal(hLaser.phase, "expired");
+
+  // At targetCoord, an active laser in the last tile covers a player hugging the bottom wall
+  hLaser.phase = "active";
+  hLaser.currentCoord = hLaser.targetCoord;
+  const bottomWallPlayer = { ...topWallPlayer, y: ARENA_BOTTOM - PLAYER_RADIUS };
+  assert.equal(
+    checkHazardCollision(hLaser, bottomWallPlayer),
+    true,
+    "Laser ending in last tile must hit a player hugging the bottom wall"
+  );
 });
 
 test("Damage & Invulnerability: hit reduces lives and triggers grace window", () => {
