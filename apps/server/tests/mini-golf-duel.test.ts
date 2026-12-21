@@ -381,3 +381,48 @@ test("Mini Golf Duel: Full WebSocket Online Match Integration", async (t) => {
     ws2.close();
   });
 });
+
+test("Mini Golf Adapter: ready handshake tracks both devices and resets on rematch", () => {
+  const adapter = new MiniGolfAdapter();
+  const initial = adapter.createInitialState({
+    hostPlayerId: "host-1",
+    guestPlayerId: "guest-2",
+  });
+  assert.deepEqual(initial.readyPlayers, []);
+
+  // Reject non-participants and unsupported events
+  assert.equal(
+    adapter.validateAction(initial, { type: "EVENT", event: "player_ready" }, "stranger-99").valid,
+    false
+  );
+  assert.equal(
+    adapter.validateAction(initial, { type: "EVENT", event: "unsupported_evt" }, "host-1").valid,
+    false
+  );
+
+  // Host & Guest mark ready without altering hole timer / current player turn
+  assert.equal(adapter.validateAction(initial, { type: "EVENT", event: "player_ready" }, "host-1").valid, true);
+  const s1 = adapter.applyAction(initial, { type: "EVENT", event: "player_ready" }, "host-1").nextState;
+  assert.deepEqual(s1.readyPlayers, ["host-1"]);
+
+  const s1Dup = adapter.applyAction(s1, { type: "EVENT", event: "player_ready" }, "host-1").nextState;
+  assert.deepEqual(s1Dup.readyPlayers, ["host-1"]);
+
+  assert.equal(adapter.validateAction(s1Dup, { type: "EVENT", event: "player_ready" }, "guest-2").valid, true);
+  const s2 = adapter.applyAction(s1Dup, { type: "EVENT", event: "player_ready" }, "guest-2");
+  assert.deepEqual(s2.nextState.readyPlayers, ["host-1", "guest-2"]);
+  assert.deepEqual(s2.events, [
+    { type: "game_event", event: "player_ready", data: { playerId: "guest-2", role: "blue" } },
+  ]);
+
+  // Dual rematch resets readyPlayers
+  const wonState: MiniGolfGameState = {
+    ...s2.nextState,
+    status: "won",
+    winner: "orange",
+    resultReason: "score",
+  };
+  const r1 = adapter.applyAction(wonState, { type: "REMATCH" }, "host-1").nextState;
+  const r2 = adapter.applyAction(r1, { type: "REMATCH" }, "guest-2").nextState;
+  assert.deepEqual(r2.readyPlayers, []);
+});

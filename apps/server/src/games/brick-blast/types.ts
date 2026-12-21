@@ -15,6 +15,8 @@ export interface BrickBlastGameState {
   scores: BrickBlastScore;
   winner: PlatformPlayer | "draw" | null;
   playerRoles: Record<string, PlatformPlayer>; // playerId -> "orange" | "blue"
+  readyPlayers?: string[];
+  matchStarted?: boolean;
   rematchRequests: string[];
   resultReason?: "win" | "draw" | "disconnect_forfeit";
   disconnectGraceExpiresAt?: number | null;

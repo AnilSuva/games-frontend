@@ -112,6 +112,10 @@ export class PingPongScene extends Phaser.Scene {
 
   // Visual text overlay
   private statusText!: Phaser.GameObjects.Text;
+  private isOnlineMatchStarted = true;
+  private initialServePlayer: PlatformPlayer = "orange";
+  private isSceneDestroyed = false;
+  private scenePostRenderCallback?: () => void;
 
   public get isFlippedPerspective(): boolean {
     return this.mode === "online" && this.localPlayerRole === "blue";
@@ -134,6 +138,8 @@ export class PingPongScene extends Phaser.Scene {
     this.isHost =
       this.mode !== "online" ||
       (data.isHost ?? data.online?.isHost ?? (this.localPlayerRole === "orange"));
+    this.initialServePlayer = data.startingPlayer || "orange";
+    this.isOnlineMatchStarted = this.mode !== "online" || Boolean(data.autoStartOnline);
 
     this.hostScore = 0;
     this.guestScore = 0;
@@ -238,10 +244,18 @@ export class PingPongScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.shutdown, this);
     this.events.once(Phaser.Scenes.Events.DESTROY, this.shutdown, this);
 
-    // 9. Serve initial ball if Host/Local
-    if (this.isHost) {
-      this.serveBall("orange");
+    // 9. Serve initial ball immediately in local/bot modes; wait for dual-device sync in online mode
+    if (this.isHost && (this.mode !== "online" || this.isOnlineMatchStarted)) {
+      this.serveBall(this.initialServePlayer);
     }
+
+    // 10. Notify React host after first rendered frame
+    this.isSceneDestroyed = false;
+    this.scenePostRenderCallback = () => {
+      if (this.isSceneDestroyed) return;
+      this.callbacks.onSceneReady?.();
+    };
+    this.game.events.once(Phaser.Core.Events.POST_RENDER, this.scenePostRenderCallback);
   }
 
   /**
@@ -405,6 +419,7 @@ export class PingPongScene extends Phaser.Scene {
     if (this.isPaused) return;
     this.juice?.update(time, delta);
     if (this.isGameOver) return;
+    if (this.mode === "online" && !this.isOnlineMatchStarted) return;
 
     const dt = Math.min(delta / 1000, 0.05);
 
@@ -1157,10 +1172,20 @@ export class PingPongScene extends Phaser.Scene {
     });
   }
 
+  public startOnlineMatch(): void {
+    if (this.isOnlineMatchStarted || this.mode !== "online") return;
+    this.isOnlineMatchStarted = true;
+    this.isPaused = false;
+    if (this.isHost && !this.ball?.active) {
+      this.serveBall(this.initialServePlayer);
+    }
+  }
+
   public restartMatch(
     mode?: "1v1" | "vs-bot" | "online",
     difficulty?: "easy" | "medium" | "hard",
-    online?: OnlineNetworkingCallbacks
+    online?: OnlineNetworkingCallbacks,
+    startingPlayer?: PlatformPlayer
   ) {
     this.init({
       callbacks: this.callbacks,
@@ -1169,6 +1194,7 @@ export class PingPongScene extends Phaser.Scene {
       online: online || (this.onlineConfig ?? undefined),
       isHost: online?.isHost ?? (online?.myRole ? online.myRole === "orange" : this.isHost),
       localPlayerRole: online?.myRole ?? this.localPlayerRole,
+      startingPlayer: startingPlayer || this.initialServePlayer,
     });
 
     if (this.isFlippedPerspective) {
@@ -1186,8 +1212,8 @@ export class PingPongScene extends Phaser.Scene {
     renderPaddleGraphics(this.orangePaddle, COLOR_ORANGE);
     renderPaddleGraphics(this.bluePaddle, COLOR_BLUE);
 
-    if (this.isHost) {
-      this.serveBall("orange");
+    if (this.isHost && (this.mode !== "online" || this.isOnlineMatchStarted)) {
+      this.serveBall(this.initialServePlayer);
     }
 
     this.hostScore = 0;
@@ -1206,7 +1232,9 @@ export class PingPongScene extends Phaser.Scene {
     this.callbacks.onScoreChange?.(0, 0);
     this.callbacks.onScoreUpdate?.(0);
     this.callbacks.onScoresChange?.(this.scores);
-    this.callbacks.onLifecycleChange?.("playing");
+    if (this.mode !== "online" || this.isOnlineMatchStarted) {
+      this.callbacks.onLifecycleChange?.("playing");
+    }
   }
 
   public pauseGame() {
@@ -1226,6 +1254,11 @@ export class PingPongScene extends Phaser.Scene {
   }
 
   public shutdown() {
+    this.isSceneDestroyed = true;
+    if (this.scenePostRenderCallback) {
+      this.game?.events?.off(Phaser.Core.Events.POST_RENDER, this.scenePostRenderCallback);
+      this.scenePostRenderCallback = undefined;
+    }
     this.serveDelayTimer?.remove(false);
     this.serveDelayTimer = null;
     this.juice?.destroy();

@@ -105,6 +105,8 @@ export class KnifeThrowerScene extends Phaser.Scene {
   private prevTrunkSpeed = 0;
   private sceneTimeSec = 0;
   private hitStopTimer = 0;
+  private isSceneDestroyed = false;
+  private scenePostRenderCallback?: () => void;
 
   // Keyboard controls
   private keySpace?: Phaser.Input.Keyboard.Key;
@@ -205,12 +207,21 @@ export class KnifeThrowerScene extends Phaser.Scene {
     // 7. Input Listeners (Split Touch + Keyboard)
     this.setupInputListeners();
 
-    // 8. Initialize First Random Level
+    // 8. Initialize First Random Level (hold simulation paused until first rendered frame)
+    this.isSceneDestroyed = false;
+    this.isPaused = true;
     this.setupTrunkSet(0);
 
-    // 9. Initial Callbacks
+    // 9. Initial Score Callback & Post-Render Ready Signal
     this.callbacks.onScoreChange?.(this.scores);
-    this.callbacks.onLifecycleChange?.("playing");
+    this.scenePostRenderCallback = () => {
+      if (this.isSceneDestroyed) return;
+      this.isPaused = false;
+      this.botController?.reset(this.difficulty);
+      this.callbacks.onLifecycleChange?.("playing");
+      this.callbacks.onSceneReady?.();
+    };
+    this.game.events.once(Phaser.Core.Events.POST_RENDER, this.scenePostRenderCallback);
 
     // 10. Teardown Listeners
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.shutdown, this);
@@ -1179,6 +1190,11 @@ export class KnifeThrowerScene extends Phaser.Scene {
   }
 
   private shutdown(): void {
+    this.isSceneDestroyed = true;
+    if (this.scenePostRenderCallback) {
+      this.game?.events?.off(Phaser.Core.Events.POST_RENDER, this.scenePostRenderCallback);
+      this.scenePostRenderCallback = undefined;
+    }
     this.juice?.destroy();
     this.juice = null;
     this.trunkRimGleam?.destroy();

@@ -58,6 +58,7 @@ export interface SceneInitData {
   localPlayerRole?: PlatformPlayer;
   isHost?: boolean;
   online?: OnlineNetworkingCallbacks;
+  autoStartOnline?: boolean;
 }
 
 export class BrickBlastScene extends Phaser.Scene {
@@ -105,6 +106,9 @@ export class BrickBlastScene extends Phaser.Scene {
   private isGameOver = false;
   private isTransitioningLevel = false;
   private hasLevelStarted = false;
+  private isOnlineMatchStarted = true;
+  private isSceneDestroyed = false;
+  private scenePostRenderCallback?: () => void;
 
   private onCanvasPointerDown?: (e: PointerEvent) => void;
   private onCanvasPointerMove?: (e: PointerEvent) => void;
@@ -200,6 +204,7 @@ export class BrickBlastScene extends Phaser.Scene {
     this.isGameOver = false;
     this.isTransitioningLevel = false;
     this.hasLevelStarted = false;
+    this.isOnlineMatchStarted = this.mode !== "online" || Boolean(data.autoStartOnline);
     this.activePointers.clear();
     this.clearAllGameObjects();
     this.ballIdCounter = 0;
@@ -263,8 +268,14 @@ export class BrickBlastScene extends Phaser.Scene {
     this.juice = new ArcadeJuiceController(this, { trailDepth: 9, sparkDepth: 28 });
     this.buildCurrentLevel();
 
-    // 7. Instantiate preloaded audio
+    // 7. Instantiate preloaded audio & emit post-render scene ready signal
     this.tileBreakSound = soundManager.addPhaserSound(this, "tileBreak");
+    this.isSceneDestroyed = false;
+    this.scenePostRenderCallback = () => {
+      if (this.isSceneDestroyed) return;
+      this.callbacks.onSceneReady?.();
+    };
+    this.game.events.once(Phaser.Core.Events.POST_RENDER, this.scenePostRenderCallback);
   }
 
   private createPaddle(player: PlatformPlayer, y: number, color: number): Paddle {
@@ -319,7 +330,9 @@ export class BrickBlastScene extends Phaser.Scene {
     }
 
     this.hasLevelStarted = true;
-    if (this.isHost) this.serveBalls();
+    if (this.isHost && (this.mode !== "online" || this.isOnlineMatchStarted)) {
+      this.serveBalls();
+    }
   }
 
   private renderBrick(brick: Brick) {
@@ -629,6 +642,7 @@ export class BrickBlastScene extends Phaser.Scene {
     if (this.isPaused) return;
     this.juice?.update(time, delta);
     if (this.isGameOver || this.isTransitioningLevel) return;
+    if (this.mode === "online" && !this.isOnlineMatchStarted) return;
     const dt = delta / 1000;
 
     // 1. Keyboard fallback controls
@@ -1416,9 +1430,20 @@ export class BrickBlastScene extends Phaser.Scene {
       this.statusText?.setRotation(0);
     }
     this.buildCurrentLevel();
-    this.callbacks.onLifecycleChange?.("playing");
+    if (this.mode !== "online" || this.isOnlineMatchStarted) {
+      this.callbacks.onLifecycleChange?.("playing");
+    }
     this.callbacks.onScoreUpdate?.(0);
     this.callbacks.onLevelChange?.(1);
+  }
+
+  public startOnlineMatch(): void {
+    if (this.isOnlineMatchStarted || this.mode !== "online") return;
+    this.isOnlineMatchStarted = true;
+    this.isPaused = false;
+    if (this.isHost && this.balls.length === 0) {
+      this.serveBalls();
+    }
   }
 
   private sendOnlinePaddlePosition(x: number) {
@@ -1658,6 +1683,11 @@ export class BrickBlastScene extends Phaser.Scene {
 
 
   public shutdown() {
+    this.isSceneDestroyed = true;
+    if (this.scenePostRenderCallback) {
+      this.game?.events?.off(Phaser.Core.Events.POST_RENDER, this.scenePostRenderCallback);
+      this.scenePostRenderCallback = undefined;
+    }
     this.juice?.destroy();
     this.juice = null;
     this.removeCanvasPointerListeners();

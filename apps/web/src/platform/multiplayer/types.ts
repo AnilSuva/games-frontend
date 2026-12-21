@@ -121,6 +121,8 @@ export interface OnlineBrickBlastState {
   scores: BrickBlastScore;
   winner: BrickBlastPlayer | "draw" | null;
   playerRoles: Record<string, BrickBlastPlayer>;
+  readyPlayers?: string[];
+  matchStarted?: boolean;
   rematchRequests: string[];
   resultReason?: "win" | "draw" | "disconnect_forfeit";
   disconnectGraceExpiresAt?: number | null;
@@ -170,6 +172,8 @@ export interface OnlinePingPongState {
   scores: PingPongScore;
   winner: PingPongPlayer | null;
   playerRoles: Record<string, PingPongPlayer>;
+  readyPlayers?: string[];
+  matchStarted?: boolean;
   rematchRequests: string[];
   resultReason?: "win" | "disconnect_forfeit";
   disconnectGraceExpiresAt?: number | null;

@@ -37,6 +37,45 @@ test("The host settles simultaneous misses as a draw and both players can rematc
   const restarted = game.applyAction(waiting, rematch, "host").nextState;
   assert.equal(restarted.status, "in_progress");
   assert.equal(restarted.winner, null);
+  assert.deepEqual(restarted.readyPlayers, []);
+  assert.equal(restarted.matchStarted, false);
+});
+
+test("Brick Blast ready handshake tracks both players, restricts match_start to host, and resets on rematch", () => {
+  const game = new BrickBlastAdapter();
+  const initial = game.createInitialState({ hostPlayerId: "host-1", guestPlayerId: "guest-2" });
+  assert.deepEqual(initial.readyPlayers, []);
+  assert.equal(initial.matchStarted, false);
+
+  assert.equal(game.validateAction(initial, { type: "EVENT", event: "player_ready" }, "host-1").valid, true);
+  const s1 = game.applyAction(initial, { type: "EVENT", event: "player_ready" }, "host-1").nextState;
+  assert.deepEqual(s1.readyPlayers, ["host-1"]);
+
+  // Duplicate ready does not duplicate IDs
+  const s1Dup = game.applyAction(s1, { type: "EVENT", event: "player_ready" }, "host-1").nextState;
+  assert.deepEqual(s1Dup.readyPlayers, ["host-1"]);
+
+  assert.equal(game.validateAction(s1Dup, { type: "EVENT", event: "player_ready" }, "guest-2").valid, true);
+  const s2Res = game.applyAction(s1Dup, { type: "EVENT", event: "player_ready" }, "guest-2");
+  assert.deepEqual(s2Res.nextState.readyPlayers, ["host-1", "guest-2"]);
+  assert.deepEqual(s2Res.events, [
+    { type: "game_event", event: "player_ready", data: { playerId: "guest-2", role: "blue" } },
+  ]);
+
+  assert.equal(game.validateAction(s2Res.nextState, { type: "EVENT", event: "match_start" }, "guest-2").valid, false);
+  assert.equal(game.validateAction(s2Res.nextState, { type: "EVENT", event: "match_start" }, "host-1").valid, true);
+  const started = game.applyAction(s2Res.nextState, { type: "EVENT", event: "match_start" }, "host-1");
+  assert.equal(started.nextState.matchStarted, true);
+
+  const won = game.applyAction(
+    started.nextState,
+    { type: "EVENT", event: "game_over", data: { winner: "orange", score: 120 } },
+    "host-1"
+  ).nextState;
+  const r1 = game.applyAction(won, { type: "REMATCH" }, "host-1").nextState;
+  const r2 = game.applyAction(r1, { type: "REMATCH" }, "guest-2").nextState;
+  assert.deepEqual(r2.readyPlayers, []);
+  assert.equal(r2.matchStarted, false);
 });
 
 function createWsClient(url: string, origin = "http://localhost:3000"): Promise<WebSocket> {

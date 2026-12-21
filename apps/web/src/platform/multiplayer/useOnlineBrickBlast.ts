@@ -243,6 +243,10 @@ export function useOnlineBrickBlast() {
     [multiplayer, isMatchPaused]
   );
 
+  const sendReady = useCallback(() => {
+    sendGameEvent("player_ready");
+  }, [sendGameEvent]);
+
   const disconnect = useCallback(() => {
     setGameState(null);
     multiplayer.disconnect();
@@ -338,6 +342,7 @@ export function useOnlineBrickBlast() {
     sendGameEvent,
     sendBallSync,
     sendBrickDestroyed,
+    sendReady,
     requestRematch,
     leaveRoom,
     setRemoteHandlers,

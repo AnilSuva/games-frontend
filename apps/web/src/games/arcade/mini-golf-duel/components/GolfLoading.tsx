@@ -1,4 +1,10 @@
-export function GolfLoading({ onRetry }: { onRetry?: () => void }) {
+export function GolfLoading({
+  onRetry,
+  statusText = "Loading course…",
+}: {
+  onRetry?: () => void;
+  statusText?: string;
+}) {
   return (
     <div className="mini-golf-screen" role="status">
       <div className="mini-golf-scene" aria-hidden="true">
@@ -11,7 +17,7 @@ export function GolfLoading({ onRetry }: { onRetry?: () => void }) {
           <span>Couldn’t load the course.</span>
           <button type="button" onClick={onRetry}>Try again</button>
         </>
-      ) : <span>Loading course…</span>}
+      ) : <span>{statusText}</span>}
     </div>
   );
 }

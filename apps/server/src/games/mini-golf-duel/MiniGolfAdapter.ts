@@ -58,6 +58,7 @@ export class MiniGolfAdapter
       status,
       winner: null,
       playerRoles,
+      readyPlayers: [],
       rematchRequests: [],
       maxStrokesPerHole: MAX_STROKES_PER_HOLE,
       holeScores: {
@@ -187,6 +188,28 @@ export class MiniGolfAdapter
       return { valid: true };
     }
 
+    if (action.type === "EVENT") {
+      if (state.status !== "in_progress") {
+        return {
+          valid: false,
+          error: "Game is not in progress",
+        };
+      }
+      if (!state.playerRoles[playerId]) {
+        return {
+          valid: false,
+          error: "Player is not a participant in this game",
+        };
+      }
+      if (action.event !== "player_ready") {
+        return {
+          valid: false,
+          error: `Unsupported event: ${action.event}`,
+        };
+      }
+      return { valid: true };
+    }
+
     return {
       valid: false,
       error: "Unknown action type",
@@ -214,6 +237,7 @@ export class MiniGolfAdapter
         status: "in_progress",
         winner: null,
         resultReason: undefined,
+        readyPlayers: [],
         rematchRequests: [],
         holeScores: {
           orange: [],
@@ -243,6 +267,27 @@ export class MiniGolfAdapter
       };
 
       return { nextState };
+    }
+
+    if (action.type === "EVENT" && action.event === "player_ready") {
+      const readyPlayers = state.readyPlayers ?? [];
+      const nextReady = readyPlayers.includes(playerId)
+        ? readyPlayers
+        : [...readyPlayers, playerId];
+      const nextState: MiniGolfGameState = {
+        ...state,
+        readyPlayers: nextReady,
+      };
+      return {
+        nextState,
+        events: [
+          {
+            type: "game_event",
+            event: "player_ready",
+            data: { playerId, role: state.playerRoles[playerId] },
+          },
+        ],
+      };
     }
 
     if (action.type === "SHOT" || action.type === "MOVE") {

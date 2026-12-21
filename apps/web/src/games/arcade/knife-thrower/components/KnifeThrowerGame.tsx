@@ -4,11 +4,13 @@ import { useEffect, useRef, useState, useCallback, useSyncExternalStore } from "
 import type { GameHostProps, IGameController } from "@/games/common/types";
 import { GameModeSelector, type GameModeOption } from "@/components/game-ui/GameModeSelector";
 import { GameResultPopup } from "@/components/game-ui/GameResultPopup";
+import { GameLoadingScreen } from "@/components/game-ui/GameLoadingScreen";
 import { soundManager } from "@/platform/audio";
 import { AspectRatioStage } from "@/components/game-host/AspectRatioStage";
 import { GAME_WIDTH, GAME_HEIGHT, RENDER_SCALE, WINNING_SCORE } from "../config/constants";
 import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 import { haptics } from "@/platform/haptics/haptics";
+import { schedulePhaserPrefetch } from "@/games/common/phaserPreload";
 import type {
   KnifeLevelInfo,
   KnifeThrowerInventory,
@@ -116,6 +118,9 @@ export default function KnifeThrowerGame({
   const [selectedMode, setSelectedMode] = useState<KnifeThrowerMode>("1v1");
   const [difficulty, setDifficulty] = useState<DifficultyTier>("medium");
   const [isPopupDismissed, setIsPopupDismissed] = useState<boolean>(false);
+  const [isSceneReady, setIsSceneReady] = useState<boolean>(false);
+  const [loadFailed, setLoadFailed] = useState<boolean>(false);
+  const [bootAttempt, setBootAttempt] = useState<number>(0);
 
   // Live HUD state
   const [scores, setScores] = useState<KnifeThrowerScore>({ orange: 0, blue: 0 });
@@ -160,12 +165,18 @@ export default function KnifeThrowerGame({
     onLifecycleChange?.("pre-game");
   }, [onLifecycleChange]);
 
+  useEffect(() => {
+    return schedulePhaserPrefetch(() => import("../game/KnifeThrowerScene"));
+  }, []);
+
   // Mode Selection Handlers
   const handleSelectMode = useCallback((modeId: string) => {
     soundManager.play("buttonClick");
     botResultRecordedRef.current = false;
     setSelectedMode(modeId as KnifeThrowerMode);
     setDifficulty("medium");
+    setIsSceneReady(false);
+    setLoadFailed(false);
     setInModeSelection(false);
   }, []);
 
@@ -175,6 +186,8 @@ export default function KnifeThrowerGame({
       botResultRecordedRef.current = false;
       setSelectedMode(modeId as KnifeThrowerMode);
       setDifficulty(configValue as DifficultyTier);
+      setIsSceneReady(false);
+      setLoadFailed(false);
       setInModeSelection(false);
     },
     []
@@ -189,6 +202,8 @@ export default function KnifeThrowerGame({
     }
     sceneRef.current = null;
     setInModeSelection(true);
+    setIsSceneReady(false);
+    setLoadFailed(false);
     setIsPopupDismissed(false);
     setGameOverResult(null);
     prevScoresRef.current = { orange: 0, blue: 0 };
@@ -238,138 +253,150 @@ export default function KnifeThrowerGame({
     async function initPhaser() {
       if (!containerRef.current || !isMounted) return;
 
-      const Phaser = (await import("phaser")).default;
-      const { KnifeThrowerScene } = await import("../game/KnifeThrowerScene");
+      try {
+        const [{ default: Phaser }, { KnifeThrowerScene }] = await Promise.all([
+          import("phaser"),
+          import("../game/KnifeThrowerScene"),
+        ]);
+        if (!isMounted || !containerRef.current) return;
 
-      const config: Phaser.Types.Core.GameConfig = {
-        type: Phaser.AUTO,
-        parent: containerRef.current,
-        width: GAME_WIDTH * RENDER_SCALE,
-        height: GAME_HEIGHT * RENDER_SCALE,
-        antialias: true,
-        antialiasGL: true,
-        roundPixels: false,
-        render: {
+        const config: Phaser.Types.Core.GameConfig = {
+          type: Phaser.AUTO,
+          parent: containerRef.current,
+          width: GAME_WIDTH * RENDER_SCALE,
+          height: GAME_HEIGHT * RENDER_SCALE,
           antialias: true,
           antialiasGL: true,
-          mipmapFilter: "LINEAR_MIPMAP_LINEAR",
-        },
-        backgroundColor: "#faf9f6",
-        transparent: false,
-        scale: {
-          mode: Phaser.Scale.FIT,
-          autoCenter: Phaser.Scale.CENTER_BOTH,
-        },
-        input: {
-          activePointers: 3,
-        },
-      };
-
-      gameInstance = new Phaser.Game(config);
-      phaserGameRef.current = gameInstance;
-
-      gameInstance.events.once("ready", () => {
-        if (!isMounted || !gameInstance) return;
-
-        const onScoreChangeHandler = (newScores: KnifeThrowerScore) => {
-          if (!isMounted) return;
-          const prev = prevScoresRef.current;
-          if (newScores.orange > prev.orange) {
-            setScorePop((p) => ({ ...p, orange: p.orange + 1 }));
-          }
-          if (newScores.blue > prev.blue) {
-            setScorePop((p) => ({ ...p, blue: p.blue + 1 }));
-          }
-          prevScoresRef.current = { ...newScores };
-          setScores({ ...newScores });
-          callbacksRef.current.onScoreUpdate?.(newScores.orange);
-        };
-
-        const onInventoryChangeHandler = (
-          newInventories: KnifeThrowerInventory,
-          max?: number
-        ) => {
-          if (!isMounted) return;
-          setInventories({ ...newInventories });
-          if (typeof max === "number" && max > 0) {
-            setMaxKnives(max);
-          } else {
-            setHasThrown(true);
-          }
-        };
-
-        const onSetChangeHandler = (setIndex: number, info?: KnifeLevelInfo) => {
-          if (!isMounted) return;
-          setCurrentSet(setIndex);
-          if (info) {
-            setLevelInfo(info);
-            setLevelPopSeq((n) => n + 1);
-          }
-        };
-
-        const onGameOverHandler = (result: {
-          winner: PlayerRole;
-          score: KnifeThrowerScore;
-        }) => {
-          if (!isMounted) return;
-          if (selectedMode === "bot" && !botResultRecordedRef.current) {
-            botResultRecordedRef.current = true;
-            recordBotMatchResult(
-              "knife-thrower",
-              result.winner === "orange" ? "win" : "loss"
-            );
-          }
-          setGameOverResult(result);
-          callbacksRef.current.onGameOver({
-            winner: result.winner === "orange" ? "Orange" : "Blue",
-            score: result.winner === "orange" ? result.score.orange : result.score.blue,
-            details: {
-              game: "knife-thrower",
-              mode: selectedMode,
-              difficulty,
-              scores: result.score,
-            },
-          });
-        };
-
-        const scene = gameInstance.scene.add(
-          "KnifeThrowerScene",
-          KnifeThrowerScene,
-          true,
-          {
-            mode: selectedMode,
-            difficulty,
-            callbacks: {
-              onScoreChange: onScoreChangeHandler,
-              onKnifeInventoryChange: onInventoryChangeHandler,
-              onSetChange: onSetChangeHandler,
-              onGameOver: onGameOverHandler,
-              onLifecycleChange: (status: "playing" | "finished") => {
-                callbacksRef.current.onLifecycleChange?.(status);
-              },
-            },
-          }
-        ) as import("../game/KnifeThrowerScene").KnifeThrowerScene;
-
-        sceneRef.current = scene;
-
-        const controller: IGameController = {
-          restart: () => handleRestartRef.current(),
-          returnToModes: () => handleBackToModeSelectRef.current(),
-          pause: () => scene.pauseGame(),
-          resume: () => scene.resumeGame(),
-          destroy: () => {
-            gameInstance?.destroy(true);
-            phaserGameRef.current = null;
+          roundPixels: false,
+          render: {
+            antialias: true,
+            antialiasGL: true,
+            mipmapFilter: "LINEAR_MIPMAP_LINEAR",
+          },
+          backgroundColor: "#faf9f6",
+          transparent: false,
+          scale: {
+            mode: Phaser.Scale.FIT,
+            autoCenter: Phaser.Scale.CENTER_BOTH,
+          },
+          input: {
+            activePointers: 3,
           },
         };
 
-        callbacksRef.current.onLifecycleChange?.("playing");
-        callbacksRef.current.onReady(controller);
-      });
+        gameInstance = new Phaser.Game(config);
+        phaserGameRef.current = gameInstance;
+
+        gameInstance.events.once("ready", () => {
+          if (!isMounted || !gameInstance) return;
+
+          const onScoreChangeHandler = (newScores: KnifeThrowerScore) => {
+            if (!isMounted) return;
+            const prev = prevScoresRef.current;
+            if (newScores.orange > prev.orange) {
+              setScorePop((p) => ({ ...p, orange: p.orange + 1 }));
+            }
+            if (newScores.blue > prev.blue) {
+              setScorePop((p) => ({ ...p, blue: p.blue + 1 }));
+            }
+            prevScoresRef.current = { ...newScores };
+            setScores({ ...newScores });
+            callbacksRef.current.onScoreUpdate?.(newScores.orange);
+          };
+
+          const onInventoryChangeHandler = (
+            newInventories: KnifeThrowerInventory,
+            max?: number
+          ) => {
+            if (!isMounted) return;
+            setInventories({ ...newInventories });
+            if (typeof max === "number" && max > 0) {
+              setMaxKnives(max);
+            } else {
+              setHasThrown(true);
+            }
+          };
+
+          const onSetChangeHandler = (setIndex: number, info?: KnifeLevelInfo) => {
+            if (!isMounted) return;
+            setCurrentSet(setIndex);
+            if (info) {
+              setLevelInfo(info);
+              setLevelPopSeq((n) => n + 1);
+            }
+          };
+
+          const onGameOverHandler = (result: {
+            winner: PlayerRole;
+            score: KnifeThrowerScore;
+          }) => {
+            if (!isMounted) return;
+            if (selectedMode === "bot" && !botResultRecordedRef.current) {
+              botResultRecordedRef.current = true;
+              recordBotMatchResult(
+                "knife-thrower",
+                result.winner === "orange" ? "win" : "loss"
+              );
+            }
+            setGameOverResult(result);
+            callbacksRef.current.onGameOver({
+              winner: result.winner === "orange" ? "Orange" : "Blue",
+              score: result.winner === "orange" ? result.score.orange : result.score.blue,
+              details: {
+                game: "knife-thrower",
+                mode: selectedMode,
+                difficulty,
+                scores: result.score,
+              },
+            });
+          };
+
+          const scene = gameInstance.scene.add(
+            "KnifeThrowerScene",
+            KnifeThrowerScene,
+            true,
+            {
+              mode: selectedMode,
+              difficulty,
+              callbacks: {
+                onScoreChange: onScoreChangeHandler,
+                onKnifeInventoryChange: onInventoryChangeHandler,
+                onSetChange: onSetChangeHandler,
+                onGameOver: onGameOverHandler,
+                onLifecycleChange: (status: "playing" | "finished") => {
+                  callbacksRef.current.onLifecycleChange?.(status);
+                },
+                onSceneReady: () => {
+                  if (!isMounted) return;
+                  setIsSceneReady(true);
+                },
+              },
+            }
+          ) as import("../game/KnifeThrowerScene").KnifeThrowerScene;
+
+          sceneRef.current = scene;
+
+          const controller: IGameController = {
+            restart: () => handleRestartRef.current(),
+            returnToModes: () => handleBackToModeSelectRef.current(),
+            pause: () => scene.pauseGame(),
+            resume: () => scene.resumeGame(),
+            destroy: () => {
+              gameInstance?.destroy(true);
+              phaserGameRef.current = null;
+            },
+          };
+
+          callbacksRef.current.onReady(controller);
+        });
+      } catch (err) {
+        if (!isMounted) return;
+        console.error("Could not start Knife Thrower", err);
+        setLoadFailed(true);
+      }
     }
 
-    initPhaser();
+    void initPhaser();
 
     const resizeObserver = new ResizeObserver(() => {
       if (phaserGameRef.current) {
@@ -389,7 +416,7 @@ export default function KnifeThrowerGame({
       }
       sceneRef.current = null;
     };
-  }, [inModeSelection, selectedMode, difficulty]);
+  }, [inModeSelection, selectedMode, difficulty, bootAttempt]);
 
   const tierDotClass =
     levelInfo?.tier === "hard"
@@ -590,6 +617,23 @@ export default function KnifeThrowerGame({
             tabIndex={0}
             aria-label="Knife Thrower Game Arena"
           />
+
+          {/* Loading Overlay until Phaser + Oak Target Textures Paint */}
+          {!isSceneReady && (
+            <GameLoadingScreen
+              title="Knife Thrower"
+              subtitle="Carving oak target & sharpening blades…"
+              overlay
+              onRetry={
+                loadFailed
+                  ? () => {
+                      setLoadFailed(false);
+                      setBootAttempt((n) => n + 1);
+                    }
+                  : undefined
+              }
+            />
+          )}
 
           {/* Game Over Result Popup */}
           {gameOverResult && !isPopupDismissed && (

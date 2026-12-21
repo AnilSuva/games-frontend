@@ -13,6 +13,8 @@ export interface PingPongGameState {
   scores: PingPongScore;
   winner: PlatformPlayer | null;
   playerRoles: Record<string, PlatformPlayer>; // playerId -> "orange" | "blue"
+  readyPlayers?: string[];
+  matchStarted?: boolean;
   rematchRequests: string[];
   resultReason?: "win" | "disconnect_forfeit";
   disconnectGraceExpiresAt?: number | null;

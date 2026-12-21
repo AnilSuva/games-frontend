@@ -13,6 +13,7 @@ export interface BrickBlastCallbacks {
     details?: Record<string, unknown>;
   }) => void;
   onLifecycleChange?: (status: "playing" | "paused" | "finished") => void;
+  onSceneReady?: () => void;
 }
 
 export interface Ball {

@@ -36,6 +36,7 @@ export interface KnifeThrowerCallbacks {
   onRoundResult?: (winner: PlayerRole | "tie") => void;
   onLifecycleChange?: (state: "playing" | "finished") => void;
   onSetChange?: (setIndex: number, levelInfo?: KnifeLevelInfo) => void;
+  onSceneReady?: () => void;
 }
 
 export interface KnifeThrowerInitData {

@@ -159,4 +159,47 @@ test("Ping Pong Adapter: Pure unit tests for game logic, authority, scoring, and
     assert.equal(forfeitRes.nextState.winner, "orange");
     assert.equal(forfeitRes.nextState.resultReason, "disconnect_forfeit");
   });
+
+  await t.test("Ready handshake: tracks readyPlayers, enforces host-only match_start, and resets on rematch", () => {
+    const initial = adapter.createInitialState({
+      hostPlayerId: "host-1",
+      guestPlayerId: "guest-2",
+    });
+    assert.deepEqual(initial.readyPlayers, []);
+    assert.equal(initial.matchStarted, false);
+
+    // Host marks ready (and duplicate ready stays idempotent)
+    assert.equal(adapter.validateAction(initial, { type: "EVENT", event: "player_ready" }, "host-1").valid, true);
+    const afterHostReady = adapter.applyAction(initial, { type: "EVENT", event: "player_ready" }, "host-1");
+    assert.deepEqual(afterHostReady.nextState.readyPlayers, ["host-1"]);
+    const afterDupReady = adapter.applyAction(afterHostReady.nextState, { type: "EVENT", event: "player_ready" }, "host-1");
+    assert.deepEqual(afterDupReady.nextState.readyPlayers, ["host-1"]);
+
+    // Guest marks ready
+    assert.equal(adapter.validateAction(afterDupReady.nextState, { type: "EVENT", event: "player_ready" }, "guest-2").valid, true);
+    const afterBothReady = adapter.applyAction(afterDupReady.nextState, { type: "EVENT", event: "player_ready" }, "guest-2");
+    assert.deepEqual(afterBothReady.nextState.readyPlayers, ["host-1", "guest-2"]);
+    const readyEvent = afterBothReady.events?.[0] as { type?: string; event?: string } | undefined;
+    assert.equal(readyEvent?.type, "game_event");
+    assert.equal(readyEvent?.event, "player_ready");
+
+    // Only host can emit match_start
+    const guestStart = adapter.validateAction(afterBothReady.nextState, { type: "EVENT", event: "match_start" }, "guest-2");
+    assert.equal(guestStart.valid, false);
+    assert.equal(guestStart.error, "Only host can start match");
+    assert.equal(adapter.validateAction(afterBothReady.nextState, { type: "EVENT", event: "match_start" }, "host-1").valid, true);
+    const started = adapter.applyAction(afterBothReady.nextState, { type: "EVENT", event: "match_start" }, "host-1");
+    assert.equal(started.nextState.matchStarted, true);
+
+    // Rematch resets readyPlayers and matchStarted
+    const won = adapter.applyAction(
+      started.nextState,
+      { type: "EVENT", event: "game_over", data: { winner: "orange", scores: { orange: 5, blue: 1 } } },
+      "host-1"
+    ).nextState;
+    const req1 = adapter.applyAction(won, { type: "REMATCH" }, "host-1").nextState;
+    const rematched = adapter.applyAction(req1, { type: "REMATCH" }, "guest-2").nextState;
+    assert.deepEqual(rematched.readyPlayers, []);
+    assert.equal(rematched.matchStarted, false);
+  });
 });

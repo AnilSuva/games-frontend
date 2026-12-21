@@ -39,6 +39,8 @@ export class BrickBlastAdapter
       scores: { orange: 0, blue: 0 },
       winner: null,
       playerRoles,
+      readyPlayers: [],
+      matchStarted: false,
       rematchRequests: [],
       matchStartTime: Date.now(),
       ballSeed: Math.floor(Math.random() * 1000000),
@@ -108,7 +110,7 @@ export class BrickBlastAdapter
 
       if (
         role !== "orange" &&
-        ["ball_sync", "brick_destroyed", "level_complete", "game_over"].includes(action.event)
+        ["ball_sync", "brick_destroyed", "level_complete", "game_over", "match_start"].includes(action.event)
       ) {
         return { valid: false, error: "Only the host can report game physics or results" };
       }
@@ -215,6 +217,44 @@ export class BrickBlastAdapter
         };
       }
 
+      if (action.event === "player_ready") {
+        const readyPlayers = state.readyPlayers ?? [];
+        const nextReady = readyPlayers.includes(playerId)
+          ? readyPlayers
+          : [...readyPlayers, playerId];
+        const nextState: BrickBlastGameState = {
+          ...state,
+          readyPlayers: nextReady,
+        };
+        return {
+          nextState,
+          events: [
+            {
+              type: "game_event",
+              event: "player_ready",
+              data: { playerId, role: state.playerRoles[playerId] },
+            },
+          ],
+        };
+      }
+
+      if (action.event === "match_start") {
+        const nextState: BrickBlastGameState = {
+          ...state,
+          matchStarted: true,
+        };
+        return {
+          nextState,
+          events: [
+            {
+              type: "game_event",
+              event: "match_start",
+              data: action.data,
+            },
+          ],
+        };
+      }
+
       return {
         nextState: state,
         events: [
@@ -250,6 +290,8 @@ export class BrickBlastAdapter
           scores: { orange: 0, blue: 0 },
           winner: null,
           playerRoles: state.playerRoles,
+          readyPlayers: [],
+          matchStarted: false,
           rematchRequests: [],
           matchStartTime: Date.now(),
           ballSeed: Math.floor(Math.random() * 1000000),

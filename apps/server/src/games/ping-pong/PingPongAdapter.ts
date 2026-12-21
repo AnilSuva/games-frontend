@@ -38,6 +38,8 @@ export class PingPongAdapter
       scores: { orange: 0, blue: 0 },
       winner: null,
       playerRoles,
+      readyPlayers: [],
+      matchStarted: false,
       rematchRequests: [],
       matchStartTime: Date.now(),
     };
@@ -104,7 +106,7 @@ export class PingPongAdapter
         };
       }
 
-      // Host authoritative restriction: only Host (orange) can broadcast ball sync
+      // Host authoritative restriction: only Host (orange) can broadcast ball sync or match start
       if (action.event === "ball_sync") {
         if (role !== "orange") {
           return {
@@ -112,6 +114,13 @@ export class PingPongAdapter
             error: "Only host can broadcast ball sync",
           };
         }
+      }
+
+      if (action.event === "match_start" && role !== "orange") {
+        return {
+          valid: false,
+          error: "Only host can start match",
+        };
       }
 
       return { valid: true };
@@ -200,11 +209,49 @@ export class PingPongAdapter
             status: "won",
             winner,
           },
+            events: [
+              {
+                type: "game_event",
+                event: "game_over",
+                data: { winner, scores: nextState.scores },
+              },
+            ],
+          };
+        }
+
+      if (action.event === "player_ready") {
+        const readyPlayers = state.readyPlayers ?? [];
+        const nextReady = readyPlayers.includes(playerId)
+          ? readyPlayers
+          : [...readyPlayers, playerId];
+        const nextState: PingPongGameState = {
+          ...state,
+          readyPlayers: nextReady,
+        };
+        return {
+          nextState,
           events: [
             {
               type: "game_event",
-              event: "game_over",
-              data: { winner, scores: nextState.scores },
+              event: "player_ready",
+              data: { playerId, role: state.playerRoles[playerId] },
+            },
+          ],
+        };
+      }
+
+      if (action.event === "match_start") {
+        const nextState: PingPongGameState = {
+          ...state,
+          matchStarted: true,
+        };
+        return {
+          nextState,
+          events: [
+            {
+              type: "game_event",
+              event: "match_start",
+              data: action.data,
             },
           ],
         };
@@ -243,6 +290,8 @@ export class PingPongAdapter
           scores: { orange: 0, blue: 0 },
           winner: null,
           playerRoles: state.playerRoles,
+          readyPlayers: [],
+          matchStarted: false,
           rematchRequests: [],
           matchStartTime: Date.now(),
         };

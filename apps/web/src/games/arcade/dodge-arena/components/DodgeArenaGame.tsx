@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import type { GameHostProps, IGameController } from "@/games/common/types";
 import { GameModeSelector, type GameModeOption } from "@/components/game-ui/GameModeSelector";
 import { GameResultPopup } from "@/components/game-ui/GameResultPopup";
+import { GameLoadingScreen } from "@/components/game-ui/GameLoadingScreen";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
 import { AspectRatioStage } from "@/components/game-host/AspectRatioStage";
 import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
@@ -11,6 +12,7 @@ import { soundManager } from "@/platform/audio";
 import { haptics } from "@/platform/haptics/haptics";
 import { createResultSoundGuard } from "@/games/common/resultSound";
 import { useOnlineDodgeArena } from "@/platform/multiplayer/useOnlineDodgeArena";
+import { schedulePhaserPrefetch } from "@/games/common/phaserPreload";
 import { GAME_HEIGHT, GAME_WIDTH, WAVE_CONFIGURATIONS } from "../config/balance";
 import type { DodgeArenaScene } from "../game/DodgeArenaScene";
 import { dodgeAudio } from "../game/audio";
@@ -149,6 +151,8 @@ export default function DodgeArenaGame({
   // Online Ready Handshake
   const [isPhaserReady, setIsPhaserReady] = useState<boolean>(false);
   const [isRemoteReadyEvent, setIsRemoteReadyEvent] = useState<boolean>(false);
+  const [loadFailed, setLoadFailed] = useState<boolean>(false);
+  const [bootAttempt, setBootAttempt] = useState<number>(0);
 
   const online = useOnlineDodgeArena();
   const onlineRef = useRef(online);
@@ -200,6 +204,10 @@ export default function DodgeArenaGame({
     };
   }, [clearTimers, onTurnChange]);
 
+  useEffect(() => {
+    return schedulePhaserPrefetch(() => import("../game/DodgeArenaScene"));
+  }, []);
+
   // Snappy countdown runner (750ms per tick)
   const startCountdown = useCallback((onFinish: () => void) => {
     let count = 3;
@@ -236,14 +244,14 @@ export default function DodgeArenaGame({
     }, 750);
   }, []);
 
-  // Skip instructions / countdown on user tap
+  // Skip instructions / countdown on user tap once Phaser arena is ready
   const handleStartImmediately = useCallback(() => {
-    if (isMatchStarted || selectedMode === "online") return;
+    if (!isPhaserReady || isMatchStarted || selectedMode === "online") return;
     clearTimers();
     setCountdown(null);
     setIsMatchStarted(true);
     sceneRef.current?.startMatch();
-  }, [clearTimers, isMatchStarted, selectedMode]);
+  }, [clearTimers, isMatchStarted, isPhaserReady, selectedMode]);
 
   const effectiveGameOverResult: DodgePlayerColor | "draw" | null =
     selectedMode === "online"
@@ -294,6 +302,7 @@ export default function DodgeArenaGame({
         isMatchStartedRef.current = false;
         setCountdown(null);
         setIsMatchStarted(false);
+        setLoadFailed(false);
         online.connect();
       } else {
         setSelectedMode(modeId as GameMode);
@@ -312,7 +321,7 @@ export default function DodgeArenaGame({
         isMatchStartedRef.current = false;
         setCountdown(null);
         setIsMatchStarted(false);
-        callbacksRef.current.onLifecycleChange?.("playing");
+        setLoadFailed(false);
       }
     },
     [online]
@@ -337,7 +346,7 @@ export default function DodgeArenaGame({
     isMatchStartedRef.current = false;
     setCountdown(null);
     setIsMatchStarted(false);
-    callbacksRef.current.onLifecycleChange?.("playing");
+    setLoadFailed(false);
   }, []);
 
   const handleBackToModeSelect = useCallback(() => {
@@ -438,8 +447,12 @@ export default function DodgeArenaGame({
     async function initPhaser() {
       if (!containerRef.current || !isMounted) return;
 
-      const Phaser = (await import("phaser")).default;
-      const { DodgeArenaScene } = await import("../game/DodgeArenaScene");
+      try {
+        const [{ default: Phaser }, { DodgeArenaScene }] = await Promise.all([
+          import("phaser"),
+          import("../game/DodgeArenaScene"),
+        ]);
+        if (!isMounted || !containerRef.current) return;
 
       const config: Phaser.Types.Core.GameConfig = {
         type: Phaser.AUTO,
@@ -544,6 +557,7 @@ export default function DodgeArenaGame({
             onSceneReady: () => {
               if (!isMounted) return;
               setIsPhaserReady(true);
+              callbacksRef.current.onLifecycleChange?.("playing");
               if (selectedMode === "online") {
                 if (isMatchStartedRef.current) {
                   sceneRef.current?.startMatch();
@@ -563,6 +577,11 @@ export default function DodgeArenaGame({
         ) as DodgeArenaScene;
         sceneRef.current = scene;
       });
+      } catch (err) {
+        if (!isMounted) return;
+        console.error("Could not start Dodge Arena", err);
+        setLoadFailed(true);
+      }
     }
 
     void initPhaser();
@@ -585,7 +604,7 @@ export default function DodgeArenaGame({
       phaserGameRef.current = null;
       sceneRef.current = null;
     };
-  }, [inModeSelection, isOnlineLobby, selectedMode, difficulty]);
+  }, [inModeSelection, isOnlineLobby, selectedMode, difficulty, bootAttempt]);
 
   // Non-online countdown trigger once Phaser is ready
   useEffect(() => {
@@ -1072,19 +1091,44 @@ export default function DodgeArenaGame({
                       <TactileSurface
                         as="button"
                         type="button"
+                        disabled={!isPhaserReady}
                         rippleColor="rgba(255, 255, 255, 0.25)"
                         onClick={() => {
                           haptics.tap();
                           handleStartImmediately();
                         }}
-                        className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 active:scale-[0.99] text-slate-950 font-extrabold text-xs uppercase tracking-wider shadow-[0_6px_18px_rgba(249,115,22,0.35)] cursor-pointer transition-all"
+                        className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 disabled:opacity-60 disabled:cursor-wait active:scale-[0.99] text-slate-950 font-extrabold text-xs uppercase tracking-wider shadow-[0_6px_18px_rgba(249,115,22,0.35)] cursor-pointer transition-all"
                       >
-                        <span className="relative z-10">Start Immediately</span>
+                        <span className="relative z-10">
+                          {isPhaserReady ? "Start Immediately" : "Loading Arena…"}
+                        </span>
                       </TactileSurface>
                     )}
                   </div>
                 </div>
               </div>
+            )}
+
+            {/* Dedicated Loading Screen until Phaser Assets Finish Downloading on Live */}
+            {!isPhaserReady && (
+              <GameLoadingScreen
+                title="Dodge Arena"
+                subtitle={
+                  selectedMode === "online"
+                    ? "Downloading arena engine & syncing devices…"
+                    : "Downloading arena engine & hazards…"
+                }
+                variant="dark"
+                overlay
+                onRetry={
+                  loadFailed
+                    ? () => {
+                        setLoadFailed(false);
+                        setBootAttempt((n) => n + 1);
+                      }
+                    : undefined
+                }
+              />
             )}
 
             {/* Phaser Canvas Container */}

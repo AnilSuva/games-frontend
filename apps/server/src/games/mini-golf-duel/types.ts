@@ -128,6 +128,7 @@ export interface MiniGolfGameState {
   winner: MiniGolfPlayer | "draw" | null;
   resultReason?: MiniGolfResultReason;
   playerRoles: Record<string, MiniGolfPlayer>; // playerId -> "orange" | "blue"
+  readyPlayers?: string[];
   rematchRequests: string[];
   maxStrokesPerHole: number;
   // Completed holes in courseOrder sequence.
@@ -184,6 +185,11 @@ export type MiniGolfAction =
   | {
       type: "INPUT";
       input: string;
+      data?: unknown;
+    }
+  | {
+      type: "EVENT";
+      event: string;
       data?: unknown;
     }
   | {

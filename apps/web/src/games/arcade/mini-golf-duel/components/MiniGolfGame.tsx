@@ -9,6 +9,7 @@ import { soundManager } from "@/platform/audio";
 import { haptics } from "@/platform/haptics/haptics";
 import { createResultSoundGuard, getResultSound } from "@/games/common/resultSound";
 import { observePhaserResize } from "@/games/common/phaserResize";
+import { schedulePhaserPrefetch } from "@/games/common/phaserPreload";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
 import { AspectRatioStage } from "@/components/game-host/AspectRatioStage";
 import { useOnlineMiniGolf } from "@/platform/multiplayer/useOnlineMiniGolf";
@@ -74,6 +75,7 @@ export default function MiniGolfGame({
   const [isPopupDismissed, setIsPopupDismissed] = useState<boolean>(false);
 
   const [readyKey, setReadyKey] = useState("");
+  const [remoteReadyKey, setRemoteReadyKey] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [course, setCourse] = useState({ name: "", par: 0 });
@@ -137,6 +139,10 @@ export default function MiniGolfGame({
     onLifecycleChange?.("pre-game");
     onTurnChange?.(null);
   }, [onLifecycleChange, onTurnChange]);
+
+  useEffect(() => {
+    return schedulePhaserPrefetch(() => import("../game/MiniGolfScene"));
+  }, []);
 
   const handleAudioPlay = useCallback(
     (
@@ -207,6 +213,8 @@ export default function MiniGolfGame({
     setPowerRatio(DEFAULT_POWER_RATIO);
     setInModeSelection(true);
     setLocalGameOverResult(null);
+    setReadyKey("");
+    setRemoteReadyKey("");
     setIsPopupDismissed(false);
     callbacksRef.current.onLifecycleChange?.("pre-game");
     callbacksRef.current.onTurnChange?.(null);
@@ -225,6 +233,21 @@ export default function MiniGolfGame({
   const matchKey = selectedMode === "online" ? JSON.stringify(online.gameState?.courseOrder) : selectedMode;
   const bootKey = `${attempt}:${matchKey}`;
   const sceneReady = shouldBoot && readyKey === bootKey;
+  const onlineOpponentId =
+    online.room?.players.find((p) => p.playerId !== online.myPlayerId)?.playerId ?? null;
+  const hasOnlineHoleProgress = Boolean(
+    online.gameState &&
+      (online.gameState.holeScores.orange.length > 0 ||
+        online.gameState.holeScores.blue.length > 0 ||
+        online.gameState.holeState.orange.strokes > 0 ||
+        online.gameState.holeState.blue.strokes > 0)
+  );
+  const isOnlineRemoteReady =
+    selectedMode !== "online" ||
+    remoteReadyKey === bootKey ||
+    hasOnlineHoleProgress ||
+    Boolean(onlineOpponentId && online.gameState?.readyPlayers?.includes(onlineOpponentId));
+  const stageReady = sceneReady && isOnlineRemoteReady;
 
   useEffect(() => {
     if (!shouldBoot) return;
@@ -274,7 +297,11 @@ export default function MiniGolfGame({
           holeIndex: selectedMode === "online" ? onlineRef.current.gameState?.currentHoleIndex : 0,
           callbacks: {
             onCourseReady: () => {
-              if (isMounted) setReadyKey(bootKey);
+              if (!isMounted) return;
+              setReadyKey(bootKey);
+              if (selectedMode === "online") {
+                onlineRef.current.sendReady();
+              }
             },
             onScoreUpdate: (newScores: MiniGolfScoreCard) => {
               if (!isMounted) return;
@@ -451,9 +478,15 @@ export default function MiniGolfGame({
     };
   }, [shouldBoot, bootKey, selectedMode, botDifficulty, handleAudioPlay]);
 
-  // Synchronize remote authoritative shots in online mode
+  // Synchronize remote authoritative shots & device ready notifications in online mode
   useEffect(() => {
     if (selectedMode !== "online") return;
+
+    online.setOnRemoteReady((playerId) => {
+      if (playerId !== onlineRef.current.myPlayerId) {
+        setRemoteReadyKey(bootKey);
+      }
+    });
 
     online.setOnRemoteShot((shotData) => {
       sceneRef.current?.playAuthoritativeShot(
@@ -467,7 +500,11 @@ export default function MiniGolfGame({
         shotData.initialTimeMs
       );
     });
-  }, [selectedMode, online]);
+
+    return () => {
+      online.setOnRemoteReady(null);
+    };
+  }, [selectedMode, online, bootKey]);
 
   // Synchronize scene with authoritative server state
   useEffect(() => {
@@ -734,7 +771,7 @@ export default function MiniGolfGame({
   }, []);
 
   const canLocalPlayerControl = Boolean(
-    sceneReady &&
+    stageReady &&
       !isPaused &&
       gameOverResult === null &&
       !isShotInProgress &&
@@ -889,7 +926,7 @@ export default function MiniGolfGame({
     <div className="mini-golf-game">
       <div className="mini-golf-valley" aria-hidden="true" />
       <div className="mini-golf-match">
-        <div className="mini-golf-board" inert={!sceneReady}>
+        <div className="mini-golf-board" inert={!stageReady}>
           <AspectRatioStage
             aspectRatio={GAME_WIDTH / GAME_HEIGHT}
             frameClassName="mini-golf-frame"
@@ -898,7 +935,7 @@ export default function MiniGolfGame({
             <div ref={containerRef} className="w-full h-full touch-none" />
           </AspectRatioStage>
         </div>
-        <div className="mini-golf-panel" inert={!sceneReady}>
+        <div className="mini-golf-panel" inert={!stageReady}>
           <div className="mini-golf-hud">
             <div className="mini-golf-heading">
               <div key={currentHole} className="mini-golf-course">
@@ -958,11 +995,18 @@ export default function MiniGolfGame({
             />
           )}
         </div>
-        {!sceneReady && (
-          <GolfLoading onRetry={loadFailed ? () => {
-            setLoadFailed(false);
-            setAttempt(n => n + 1);
-          } : undefined} />
+        {!stageReady && (
+          <GolfLoading
+            statusText={
+              sceneReady && !isOnlineRemoteReady
+                ? "Waiting for opponent to load course…"
+                : "Loading course…"
+            }
+            onRetry={loadFailed ? () => {
+              setLoadFailed(false);
+              setAttempt(n => n + 1);
+            } : undefined}
+          />
         )}
       </div>
 

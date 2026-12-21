@@ -63,6 +63,7 @@ export interface PingPongCallbacks {
   onRallyChange?: (rallyCount: number) => void;
   onGameOver?: (result: { winner: PlatformPlayer; score: number }) => void;
   onLifecycleChange?: (status: "playing" | "paused" | "finished") => void;
+  onSceneReady?: () => void;
 }
 
 export interface BallSyncPayload {
@@ -95,6 +96,8 @@ export interface SceneInitData {
   difficulty?: "easy" | "medium" | "hard";
   localPlayerRole?: PlatformPlayer;
   isHost?: boolean;
+  startingPlayer?: PlatformPlayer;
+  autoStartOnline?: boolean;
   online?: OnlineNetworkingCallbacks;
   onScoreChange?: (hostScore: number, guestScore: number) => void;
   onGameOver?: (result: { winner: PlatformPlayer; score: number }) => void;

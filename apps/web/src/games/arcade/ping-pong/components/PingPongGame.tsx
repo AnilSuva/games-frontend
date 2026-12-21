@@ -4,11 +4,13 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import type { GameHostProps, IGameController } from "@/games/common/types";
 import { GameModeSelector, type GameModeOption } from "@/components/game-ui/GameModeSelector";
 import { GameResultPopup } from "@/components/game-ui/GameResultPopup";
+import { GameLoadingScreen } from "@/components/game-ui/GameLoadingScreen";
 import { type PlatformPlayer } from "@/games/common/startingPlayer";
 import { soundManager } from "@/platform/audio";
 import { GAME_WIDTH, GAME_HEIGHT, WINNING_SCORE } from "../config/constants";
 import { createResultSoundGuard, getResultSound } from "@/games/common/resultSound";
 import { observePhaserResize } from "@/games/common/phaserResize";
+import { schedulePhaserPrefetch } from "@/games/common/phaserPreload";
 import { useOnlinePingPong } from "@/platform/multiplayer/useOnlinePingPong";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
 import { AspectRatioStage } from "@/components/game-host/AspectRatioStage";
@@ -72,6 +74,12 @@ export default function PingPongGame({
   const [isPopupDismissed, setIsPopupDismissed] = useState<boolean>(false);
   const [scores, setScores] = useState<{ host: number; guest: number }>({ host: 0, guest: 0 });
   const [rallyCount, setRallyCount] = useState<number>(0);
+  const [isSceneReady, setIsSceneReady] = useState<boolean>(false);
+  const [isRemoteReadyEvent, setIsRemoteReadyEvent] = useState<boolean>(false);
+  const [isRemoteStartEvent, setIsRemoteStartEvent] = useState<boolean>(false);
+  const [isMatchStarted, setIsMatchStarted] = useState<boolean>(false);
+  const [loadFailed, setLoadFailed] = useState<boolean>(false);
+  const [bootAttempt, setBootAttempt] = useState<number>(0);
   const [gameOverResult, setGameOverResult] = useState<{
     winner: PlatformPlayer;
     score: number;
@@ -107,6 +115,7 @@ export default function PingPongGame({
 
   useEffect(() => {
     void soundManager.preloadResultSounds();
+    return schedulePhaserPrefetch(() => import("../game/PingPongScene"));
   }, []);
 
   const handleSelectMode = useCallback(
@@ -115,17 +124,26 @@ export default function PingPongGame({
         resultSoundGuardRef.current.reset();
         botResultRecordedRef.current = false;
         setSelectedMode("1v1");
+        setIsSceneReady(false);
+        setIsRemoteReadyEvent(false);
+        setIsRemoteStartEvent(false);
+        setIsMatchStarted(false);
+        setLoadFailed(false);
         setInModeSelection(false);
         setIsPopupDismissed(false);
         setGameOverResult(null);
         setScores({ host: 0, guest: 0 });
-        onLifecycleChange?.("playing");
         onScoreUpdate?.(0);
       } else if (modeId === "online") {
         resultSoundGuardRef.current.reset();
         onlineResultSoundGuardRef.current.reset();
         botResultRecordedRef.current = false;
         setSelectedMode("online");
+        setIsSceneReady(false);
+        setIsRemoteReadyEvent(false);
+        setIsRemoteStartEvent(false);
+        setIsMatchStarted(false);
+        setLoadFailed(false);
         setInModeSelection(false);
         setIsPopupDismissed(false);
         setGameOverResult(null);
@@ -133,7 +151,7 @@ export default function PingPongGame({
         online.connect();
       }
     },
-    [onLifecycleChange, onScoreUpdate, online]
+    [onScoreUpdate, online]
   );
 
   const handleSelectConfiguredMode = useCallback(
@@ -143,14 +161,18 @@ export default function PingPongGame({
       botResultRecordedRef.current = false;
       setSelectedMode("vs-bot");
       setBotDifficulty(value === "easy" || value === "hard" ? value : "medium");
+      setIsSceneReady(false);
+      setIsRemoteReadyEvent(false);
+      setIsRemoteStartEvent(false);
+      setIsMatchStarted(false);
+      setLoadFailed(false);
       setInModeSelection(false);
       setIsPopupDismissed(false);
       setGameOverResult(null);
       setScores({ host: 0, guest: 0 });
-      onLifecycleChange?.("playing");
       onScoreUpdate?.(0);
     },
-    [onLifecycleChange, onScoreUpdate]
+    [onScoreUpdate]
   );
 
   const handleReturnToModes = useCallback(() => {
@@ -166,6 +188,11 @@ export default function PingPongGame({
     }
     sceneRef.current = null;
     setSelectedMode("1v1");
+    setIsSceneReady(false);
+    setIsRemoteReadyEvent(false);
+    setIsRemoteStartEvent(false);
+    setIsMatchStarted(false);
+    setLoadFailed(false);
     setInModeSelection(true);
     setIsPopupDismissed(false);
     setGameOverResult(null);
@@ -212,16 +239,24 @@ export default function PingPongGame({
       setIsPopupDismissed(false);
       setGameOverResult(null);
       setScores({ host: 0, guest: 0 });
+      setIsRemoteReadyEvent(false);
+      setIsRemoteStartEvent(false);
+      setIsMatchStarted(false);
       onlineResultSoundGuardRef.current.reset();
-      sceneRef.current?.restartMatch("online", undefined, {
-        sendInput: online.sendInput,
-        sendGameEvent: online.sendGameEvent,
-        sendBallSync: online.sendBallSync,
-        myRole: online.myRole ?? "orange",
-        myPlayerId: online.myPlayerId ?? undefined,
-        isHost: online.isHost,
-      });
-      callbacksRef.current.onLifecycleChange?.("playing");
+      sceneRef.current?.restartMatch(
+        "online",
+        undefined,
+        {
+          sendInput: online.sendInput,
+          sendGameEvent: online.sendGameEvent,
+          sendBallSync: online.sendBallSync,
+          myRole: online.myRole ?? "orange",
+          myPlayerId: online.myPlayerId ?? undefined,
+          isHost: online.isHost,
+        },
+        online.gameState?.startingPlayer
+      );
+      online.sendReady();
       callbacksRef.current.onScoreUpdate?.(0);
     }
   }, [selectedMode, online.gameState?.status, online]);
@@ -276,6 +311,45 @@ export default function PingPongGame({
 
   const isOnlineLobby = !inModeSelection && selectedMode === "online" && !isInOnlineMatch;
 
+  const opponentPlayerId =
+    online.room?.players.find((p) => p.playerId !== online.myPlayerId)?.playerId ?? null;
+  const isRemoteReady = Boolean(
+    isRemoteReadyEvent ||
+      (opponentPlayerId && online.gameState?.readyPlayers?.includes(opponentPlayerId)) ||
+      online.gameState?.matchStarted
+  );
+
+  useEffect(() => {
+    if (selectedMode !== "online" || !isSceneReady || isMatchStarted) return;
+
+    if (online.gameState?.matchStarted || isRemoteStartEvent) {
+      const raf = window.requestAnimationFrame(() => {
+        setIsMatchStarted(true);
+        sceneRef.current?.startOnlineMatch();
+        callbacksRef.current.onLifecycleChange?.("playing");
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }
+
+    if (online.isHost && isRemoteReady) {
+      const raf = window.requestAnimationFrame(() => {
+        onlineRef.current.sendGameEvent("match_start");
+        setIsMatchStarted(true);
+        sceneRef.current?.startOnlineMatch();
+        callbacksRef.current.onLifecycleChange?.("playing");
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }
+  }, [
+    selectedMode,
+    isSceneReady,
+    isRemoteReady,
+    isRemoteStartEvent,
+    isMatchStarted,
+    online.isHost,
+    online.gameState?.matchStarted,
+  ]);
+
   useEffect(() => {
     // STRICT LIFECYCLE: Do not initialize Phaser if still picking mode or waiting in lobby
     if (inModeSelection || isOnlineLobby) return;
@@ -286,8 +360,12 @@ export default function PingPongGame({
     async function initPhaser() {
       if (!containerRef.current || !isMounted) return;
 
-      const Phaser = (await import("phaser")).default;
-      const { PingPongScene } = await import("../game/PingPongScene");
+      try {
+        const [{ default: Phaser }, { PingPongScene }] = await Promise.all([
+          import("phaser"),
+          import("../game/PingPongScene"),
+        ]);
+        if (!isMounted || !containerRef.current) return;
 
       const config: Phaser.Types.Core.GameConfig = {
         type: Phaser.AUTO,
@@ -365,6 +443,8 @@ export default function PingPongGame({
           difficulty: botDifficulty,
           localPlayerRole,
           isHost,
+          startingPlayer: onlineRef.current.gameState?.startingPlayer ?? "orange",
+          autoStartOnline: Boolean(onlineRef.current.gameState?.matchStarted),
           onScoreChange,
           onGameOver: onGameOverHandler,
           online:
@@ -401,6 +481,20 @@ export default function PingPongGame({
                 callbacksRef.current.onLifecycleChange?.(status);
               }
             },
+            onSceneReady: () => {
+              if (!isMounted) return;
+              setIsSceneReady(true);
+              if (selectedMode === "online") {
+                onlineRef.current.sendReady();
+                if (onlineRef.current.gameState?.matchStarted) {
+                  setIsMatchStarted(true);
+                  callbacksRef.current.onLifecycleChange?.("playing");
+                }
+              } else {
+                setIsMatchStarted(true);
+                callbacksRef.current.onLifecycleChange?.("playing");
+              }
+            },
           },
         }) as import("../game/PingPongScene").PingPongScene;
 
@@ -409,7 +503,17 @@ export default function PingPongGame({
         if (selectedMode === "online") {
           onlineRef.current.setRemoteHandlers({
             onRemoteInput: (data) => scene.handleRemoteInput(data),
-            onRemoteEvent: (data) => scene.handleRemoteEvent(data),
+            onRemoteEvent: (data) => {
+              if (data.event === "player_ready") {
+                setIsRemoteReadyEvent(true);
+                return;
+              }
+              if (data.event === "match_start") {
+                setIsRemoteStartEvent(true);
+                return;
+              }
+              scene.handleRemoteEvent(data);
+            },
             onBallSync: (data) => scene.handleBallSync(data),
           });
         }
@@ -425,11 +529,13 @@ export default function PingPongGame({
           },
         };
 
-        if (selectedMode === "online") {
-          callbacksRef.current.onLifecycleChange?.("playing");
-        }
         callbacksRef.current.onReady(controller);
       });
+      } catch (err) {
+        if (!isMounted) return;
+        console.error("Could not start Ping Pong", err);
+        setLoadFailed(true);
+      }
     }
 
     initPhaser();
@@ -447,7 +553,7 @@ export default function PingPongGame({
       }
       sceneRef.current = null;
     };
-  }, [inModeSelection, isOnlineLobby, selectedMode, botDifficulty]);
+  }, [inModeSelection, isOnlineLobby, selectedMode, botDifficulty, bootAttempt]);
 
   // Clean unmount
   useEffect(() => {
@@ -574,6 +680,31 @@ export default function PingPongGame({
           tabIndex={0}
           aria-label="Ping Pong Game Arena"
         />
+
+        {(!isSceneReady || (selectedMode === "online" && !isMatchStarted)) && (
+          <GameLoadingScreen
+            title="Ping Pong"
+            subtitle={
+              !isSceneReady
+                ? "Preparing table & calibrating paddles…"
+                : "Waiting for opponent device to finish loading…"
+            }
+            syncStatus={
+              selectedMode === "online" && isSceneReady
+                ? { localReady: isSceneReady, remoteReady: isRemoteReady }
+                : null
+            }
+            overlay
+            onRetry={
+              loadFailed
+                ? () => {
+                    setLoadFailed(false);
+                    setBootAttempt((n) => n + 1);
+                  }
+                : undefined
+            }
+          />
+        )}
       </AspectRatioStage>
 
       {/* ─── Result Popup ───────────────────────────────────────────── */}

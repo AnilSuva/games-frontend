@@ -1,6 +1,7 @@
 "use client";
 
 import { GolfLoading } from "@/games/arcade/mini-golf-duel/components/GolfLoading";
+import { GameLoadingScreen } from "@/components/game-ui/GameLoadingScreen";
 import React, { Suspense, useEffect, useMemo } from "react";
 import { getGameMetadata } from "@/platform/registry";
 import { CARTRIDGE_MAP } from "@/platform/registry/cartridges";
@@ -24,12 +25,13 @@ interface GameHostComponentProps {
   onTurnChange?: (player: TurnAccent | null) => void;
 }
 
-function GameLoadingFallback() {
+function GameLoadingFallback({ title }: { title: string }) {
   return (
-    <div className="flex flex-col items-center justify-center w-full h-full min-h-[300px] text-[#6b665f] gap-2.5">
-      <div className="w-6 h-6 rounded-full border-2 border-[#1c1917] border-t-transparent animate-spin" />
-      <span className="text-[11px] font-medium tracking-wide text-[#9c978e]">Mounting game...</span>
-    </div>
+    <GameLoadingScreen
+      title={title}
+      subtitle="Downloading game components…"
+      overlay={false}
+    />
   );
 }
 
@@ -86,7 +88,15 @@ export function GameHost({
   };
 
   return (
-    <Suspense fallback={gameId === "mini-golf-duel" ? <GolfLoading /> : <GameLoadingFallback />}>
+    <Suspense
+      fallback={
+        gameId === "mini-golf-duel" ? (
+          <GolfLoading />
+        ) : (
+          <GameLoadingFallback title={metadata.title} />
+        )
+      }
+    >
       <Cartridge {...hostProps} />
     </Suspense>
   );

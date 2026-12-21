@@ -4,12 +4,14 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import type { GameHostProps, IGameController } from "@/games/common/types";
 import { GameModeSelector, type GameModeOption } from "@/components/game-ui/GameModeSelector";
 import { GameResultPopup } from "@/components/game-ui/GameResultPopup";
+import { GameLoadingScreen } from "@/components/game-ui/GameLoadingScreen";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
 import { AspectRatioStage } from "@/components/game-host/AspectRatioStage";
 import { TactileSurface } from "@/components/game-ui/tactile/TactileSurface";
 import { soundManager } from "@/platform/audio";
 import { haptics } from "@/platform/haptics/haptics";
 import { createResultSoundGuard } from "@/games/common/resultSound";
+import { schedulePhaserPrefetch } from "@/games/common/phaserPreload";
 import { useOnlineStarCatcher } from "@/platform/multiplayer/useOnlineStarCatcher";
 import { recordBotMatchResult } from "@/platform/storage/gameStatsStore";
 import { GAME_WIDTH, GAME_HEIGHT, WINNING_SCORE } from "../config/constants";
@@ -104,6 +106,8 @@ export default function StarCatcherGame({
   const [isRemoteReadyEvent, setIsRemoteReadyEvent] = useState<boolean>(false);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [isMatchStarted, setIsMatchStarted] = useState<boolean>(false);
+  const [loadFailed, setLoadFailed] = useState<boolean>(false);
+  const [bootAttempt, setBootAttempt] = useState<number>(0);
   const countdownTimerRef = useRef<NodeJS.Timeout[]>([]);
 
   // Live HUD state
@@ -145,6 +149,10 @@ export default function StarCatcherGame({
       onTurnChange?.(null);
     };
   }, [onLifecycleChange, onTurnChange]);
+
+  useEffect(() => {
+    return schedulePhaserPrefetch(() => import("../game/StarCatcherScene"));
+  }, []);
 
   const clearCountdownTimers = useCallback(() => {
     countdownTimerRef.current.forEach((t) => clearTimeout(t));
@@ -263,7 +271,7 @@ export default function StarCatcherGame({
         setIsRemoteReadyEvent(false);
         setCountdown(null);
         setIsMatchStarted(true);
-        callbacksRef.current.onLifecycleChange?.("playing");
+        setLoadFailed(false);
       }
     },
     [online]
@@ -285,7 +293,7 @@ export default function StarCatcherGame({
       setIsRemoteReadyEvent(false);
       setCountdown(null);
       setIsMatchStarted(true);
-      callbacksRef.current.onLifecycleChange?.("playing");
+      setLoadFailed(false);
     },
     []
   );
@@ -449,8 +457,12 @@ export default function StarCatcherGame({
     async function initPhaser() {
       if (!containerRef.current || !isMounted) return;
 
-      const Phaser = (await import("phaser")).default;
-      const { StarCatcherScene } = await import("../game/StarCatcherScene");
+      try {
+        const [{ default: Phaser }, { StarCatcherScene }] = await Promise.all([
+          import("phaser"),
+          import("../game/StarCatcherScene"),
+        ]);
+        if (!isMounted || !containerRef.current) return;
 
       const config: Phaser.Types.Core.GameConfig = {
         type: Phaser.AUTO,
@@ -572,6 +584,7 @@ export default function StarCatcherGame({
                   onlineRef.current.sendReady();
                 } else {
                   setIsMatchStarted(true);
+                  callbacksRef.current.onLifecycleChange?.("playing");
                 }
               },
             },
@@ -628,6 +641,11 @@ export default function StarCatcherGame({
         callbacksRef.current.onLifecycleChange?.("playing");
         callbacksRef.current.onReady(controller);
       });
+      } catch (err) {
+        if (!isMounted) return;
+        console.error("Could not start Star Catcher", err);
+        setLoadFailed(true);
+      }
     }
 
     initPhaser();
@@ -650,7 +668,7 @@ export default function StarCatcherGame({
       }
       sceneRef.current = null;
     };
-  }, [inModeSelection, isOnlineLobby, selectedMode, difficulty]);
+  }, [inModeSelection, isOnlineLobby, selectedMode, difficulty, bootAttempt]);
 
   // Active display scores
   const displayScores: StarCatcherScore =
@@ -810,20 +828,21 @@ export default function StarCatcherGame({
         }}
       >
         {/* Loading Overlay while Phaser bundle and textures are compiling on device */}
-        {selectedMode === "online" && !isPhaserReady && (
-          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#07090e] p-6 text-center select-none">
-            <div className="relative w-16 h-16 mb-4 flex items-center justify-center">
-              <div className="absolute inset-0 rounded-full border-2 border-orange-500/30 border-t-orange-400 animate-spin" />
-              <div className="absolute inset-2 rounded-full border-2 border-blue-500/30 border-b-blue-400 animate-spin [animation-direction:reverse] [animation-duration:1.5s]" />
-              <div className="w-3.5 h-3.5 rounded-full bg-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.9)] animate-pulse" />
-            </div>
-            <span className="text-xs font-bold tracking-widest text-slate-200 uppercase font-mono">
-              Initializing Arena...
-            </span>
-            <span className="text-[11px] text-slate-400 mt-1 max-w-[220px]">
-              Compiling starfighters &amp; cosmic systems
-            </span>
-          </div>
+        {!isPhaserReady && (
+          <GameLoadingScreen
+            title="Star Catcher"
+            subtitle="Compiling starfighters & cosmic arena…"
+            variant="dark"
+            overlay
+            onRetry={
+              loadFailed
+                ? () => {
+                    setLoadFailed(false);
+                    setBootAttempt((n) => n + 1);
+                  }
+                : undefined
+            }
+          />
         )}
 
         {/* Sync Barrier: Waiting for opponent to finish rendering */}

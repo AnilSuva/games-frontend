@@ -4,12 +4,14 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import type { GameHostProps, IGameController } from "@/games/common/types";
 import { GameModeSelector, type GameModeOption } from "@/components/game-ui/GameModeSelector";
 import { GameResultPopup } from "@/components/game-ui/GameResultPopup";
+import { GameLoadingScreen } from "@/components/game-ui/GameLoadingScreen";
 import { consumeStartingPlayer, type PlatformPlayer } from "@/games/common/startingPlayer";
 import { soundManager } from "@/platform/audio";
 import { GAME_WIDTH, GAME_HEIGHT } from "../config/balance";
 import type { BrickBlastWinner } from "../game/types";
 import { createResultSoundGuard, getResultSound } from "@/games/common/resultSound";
 import { observePhaserResize } from "@/games/common/phaserResize";
+import { schedulePhaserPrefetch } from "@/games/common/phaserPreload";
 import { useOnlineBrickBlast } from "@/platform/multiplayer/useOnlineBrickBlast";
 import { OnlineMatchLobby } from "@/components/game-ui/OnlineMatchLobby";
 import { AspectRatioStage } from "@/components/game-host/AspectRatioStage";
@@ -76,6 +78,12 @@ export default function BrickBlastGame({
   const [botDifficulty, setBotDifficulty] = useState<"easy" | "medium" | "hard">("medium");
   const [botPaddle] = useState<PlatformPlayer>("blue");
   const [isPopupDismissed, setIsPopupDismissed] = useState<boolean>(false);
+  const [isSceneReady, setIsSceneReady] = useState<boolean>(false);
+  const [isRemoteReadyEvent, setIsRemoteReadyEvent] = useState<boolean>(false);
+  const [isRemoteStartEvent, setIsRemoteStartEvent] = useState<boolean>(false);
+  const [isMatchStarted, setIsMatchStarted] = useState<boolean>(false);
+  const [loadFailed, setLoadFailed] = useState<boolean>(false);
+  const [bootAttempt, setBootAttempt] = useState<number>(0);
   const [gameOverResult, setGameOverResult] = useState<{
     winner: BrickBlastWinner;
     score: number;
@@ -111,6 +119,7 @@ export default function BrickBlastGame({
 
   useEffect(() => {
     void soundManager.preloadResultSounds();
+    return schedulePhaserPrefetch(() => import("../game/BrickBlastScene"));
   }, []);
 
   const handleSelectMode = useCallback(
@@ -119,23 +128,32 @@ export default function BrickBlastGame({
         resultSoundGuardRef.current.reset();
         botResultRecordedRef.current = false;
         setSelectedMode("1v1");
+        setIsSceneReady(false);
+        setIsRemoteReadyEvent(false);
+        setIsRemoteStartEvent(false);
+        setIsMatchStarted(false);
+        setLoadFailed(false);
         setInModeSelection(false);
         setIsPopupDismissed(false);
         setGameOverResult(null);
-        onLifecycleChange?.("playing");
         onScoreUpdate?.(0);
       } else if (modeId === "online") {
         resultSoundGuardRef.current.reset();
         onlineResultSoundGuardRef.current.reset();
         botResultRecordedRef.current = false;
         setSelectedMode("online");
+        setIsSceneReady(false);
+        setIsRemoteReadyEvent(false);
+        setIsRemoteStartEvent(false);
+        setIsMatchStarted(false);
+        setLoadFailed(false);
         setInModeSelection(false);
         setIsPopupDismissed(false);
         setGameOverResult(null);
         online.connect();
       }
     },
-    [onLifecycleChange, onScoreUpdate, online]
+    [onScoreUpdate, online]
   );
 
   const handleReturnToModes = useCallback(() => {
@@ -151,6 +169,11 @@ export default function BrickBlastGame({
     }
     sceneRef.current = null;
     setSelectedMode("1v1");
+    setIsSceneReady(false);
+    setIsRemoteReadyEvent(false);
+    setIsRemoteStartEvent(false);
+    setIsMatchStarted(false);
+    setLoadFailed(false);
     setInModeSelection(true);
     setIsPopupDismissed(false);
     setGameOverResult(null);
@@ -170,6 +193,9 @@ export default function BrickBlastGame({
       onlineResultSoundGuardRef.current.reset();
       setIsPopupDismissed(false);
       setGameOverResult(null);
+      setIsRemoteReadyEvent(false);
+      setIsRemoteStartEvent(false);
+      setIsMatchStarted(false);
       const nextStarter = online.gameState?.startingPlayer || "orange";
       sceneRef.current?.restartMatch(nextStarter, "online", undefined, {
         sendInput: online.sendInput,
@@ -180,22 +206,10 @@ export default function BrickBlastGame({
         myPlayerId: online.myPlayerId ?? undefined,
         isHost: online.myRole === "orange",
       });
-      onLifecycleChange?.("playing");
+      online.sendReady();
       onScoreUpdate?.(0);
     }
-  }, [
-    selectedMode,
-    online.gameState?.status,
-    online.gameState?.startingPlayer,
-    online.sendInput,
-    online.sendGameEvent,
-    online.sendBallSync,
-    online.sendBrickDestroyed,
-    online.myRole,
-    online.myPlayerId,
-    onLifecycleChange,
-    onScoreUpdate,
-  ]);
+  }, [selectedMode, online.gameState?.status, online, onScoreUpdate]);
 
   // Handle online match pause/resume on disconnect
   const wasOnlinePausedRef = useRef(false);
@@ -283,13 +297,17 @@ export default function BrickBlastGame({
       botResultRecordedRef.current = false;
       setSelectedMode("vs-bot");
       setBotDifficulty(value === "easy" || value === "hard" ? value : "medium");
+      setIsSceneReady(false);
+      setIsRemoteReadyEvent(false);
+      setIsRemoteStartEvent(false);
+      setIsMatchStarted(false);
+      setLoadFailed(false);
       setInModeSelection(false);
       setIsPopupDismissed(false);
       setGameOverResult(null);
-      onLifecycleChange?.("playing");
       onScoreUpdate?.(0);
     },
-    [onLifecycleChange, onScoreUpdate]
+    [onScoreUpdate]
   );
 
   // Phaser Game instance lifecycle: mounted strictly when in an active game
@@ -300,6 +318,45 @@ export default function BrickBlastGame({
 
   const isOnlineLobby = !inModeSelection && selectedMode === "online" && !isInOnlineMatch;
 
+  const opponentPlayerId =
+    online.room?.players.find((p) => p.playerId !== online.myPlayerId)?.playerId ?? null;
+  const isRemoteReady = Boolean(
+    isRemoteReadyEvent ||
+      (opponentPlayerId && online.gameState?.readyPlayers?.includes(opponentPlayerId)) ||
+      online.gameState?.matchStarted
+  );
+
+  useEffect(() => {
+    if (selectedMode !== "online" || !isSceneReady || isMatchStarted) return;
+
+    if (online.gameState?.matchStarted || isRemoteStartEvent) {
+      const raf = window.requestAnimationFrame(() => {
+        setIsMatchStarted(true);
+        sceneRef.current?.startOnlineMatch();
+        callbacksRef.current.onLifecycleChange?.("playing");
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }
+
+    if (online.isHost && isRemoteReady) {
+      const raf = window.requestAnimationFrame(() => {
+        onlineRef.current.sendGameEvent("match_start");
+        setIsMatchStarted(true);
+        sceneRef.current?.startOnlineMatch();
+        callbacksRef.current.onLifecycleChange?.("playing");
+      });
+      return () => window.cancelAnimationFrame(raf);
+    }
+  }, [
+    selectedMode,
+    isSceneReady,
+    isRemoteReady,
+    isRemoteStartEvent,
+    isMatchStarted,
+    online.isHost,
+    online.gameState?.matchStarted,
+  ]);
+
   useEffect(() => {
     if (inModeSelection || isOnlineLobby) return;
 
@@ -309,8 +366,12 @@ export default function BrickBlastGame({
     async function initPhaser() {
       if (!containerRef.current || !isMounted) return;
 
-      const Phaser = (await import("phaser")).default;
-      const { BrickBlastScene } = await import("../game/BrickBlastScene");
+      try {
+        const [{ default: Phaser }, { BrickBlastScene }] = await Promise.all([
+          import("phaser"),
+          import("../game/BrickBlastScene"),
+        ]);
+        if (!isMounted || !containerRef.current) return;
 
       const startingPlayer =
         selectedMode === "online"
@@ -349,6 +410,7 @@ export default function BrickBlastGame({
           botPaddle,
           localPlayerRole,
           isHost,
+          autoStartOnline: Boolean(onlineRef.current.gameState?.matchStarted),
           online:
             selectedMode === "online"
               ? {
@@ -414,6 +476,20 @@ export default function BrickBlastGame({
                 callbacksRef.current.onLifecycleChange?.(status);
               }
             },
+            onSceneReady: () => {
+              if (!isMounted) return;
+              setIsSceneReady(true);
+              if (selectedMode === "online") {
+                onlineRef.current.sendReady();
+                if (onlineRef.current.gameState?.matchStarted) {
+                  setIsMatchStarted(true);
+                  callbacksRef.current.onLifecycleChange?.("playing");
+                }
+              } else {
+                setIsMatchStarted(true);
+                callbacksRef.current.onLifecycleChange?.("playing");
+              }
+            },
           },
         }) as import("../game/BrickBlastScene").BrickBlastScene;
 
@@ -422,7 +498,17 @@ export default function BrickBlastGame({
         if (selectedMode === "online") {
           onlineRef.current.setRemoteHandlers({
             onRemoteInput: (data) => scene.handleRemoteInput(data),
-            onRemoteEvent: (data) => scene.handleRemoteEvent(data),
+            onRemoteEvent: (data) => {
+              if (data.event === "player_ready") {
+                setIsRemoteReadyEvent(true);
+                return;
+              }
+              if (data.event === "match_start") {
+                setIsRemoteStartEvent(true);
+                return;
+              }
+              scene.handleRemoteEvent(data);
+            },
             onBallSync: (data) => scene.handleBallSync(data),
             onBrickDestroyed: (data) => scene.handleBrickDestroyed(data),
           });
@@ -439,11 +525,13 @@ export default function BrickBlastGame({
           },
         };
 
-        if (selectedMode === "online") {
-          callbacksRef.current.onLifecycleChange?.("playing");
-        }
         callbacksRef.current.onReady(controller);
       });
+      } catch (err) {
+        if (!isMounted) return;
+        console.error("Could not start Brick Blast", err);
+        setLoadFailed(true);
+      }
     }
 
     initPhaser();
@@ -467,6 +555,7 @@ export default function BrickBlastGame({
     selectedMode,
     botDifficulty,
     botPaddle,
+    bootAttempt,
   ]);
 
   // Mode Selection Overlay
@@ -586,6 +675,31 @@ export default function BrickBlastGame({
           tabIndex={0}
           aria-label="Brick Blast 2-Player Game Arena"
         />
+
+        {(!isSceneReady || (selectedMode === "online" && !isMatchStarted)) && (
+          <GameLoadingScreen
+            title="Brick Blast"
+            subtitle={
+              !isSceneReady
+                ? "Building brick wall & dual paddles…"
+                : "Waiting for opponent device to finish loading…"
+            }
+            syncStatus={
+              selectedMode === "online" && isSceneReady
+                ? { localReady: isSceneReady, remoteReady: isRemoteReady }
+                : null
+            }
+            overlay
+            onRetry={
+              loadFailed
+                ? () => {
+                    setLoadFailed(false);
+                    setBootAttempt((n) => n + 1);
+                  }
+                : undefined
+            }
+          />
+        )}
 
         {isMatchOver && isPopupDismissed && (
           <div className="absolute bottom-3 inset-x-0 z-20 flex justify-center pointer-events-none">

@@ -163,6 +163,14 @@ export function useOnlinePingPong() {
     [sendGameEvent]
   );
 
+  const sendReady = useCallback(() => {
+    if (!multiplayer.room) return;
+    multiplayer.sendMessage("game.event", {
+      roomId: multiplayer.room.roomId,
+      event: "player_ready",
+    });
+  }, [multiplayer]);
+
   const requestRematch = useCallback(() => {
     if (!multiplayer.room) return;
     multiplayer.sendMessage("game.rematch", {
@@ -250,6 +258,7 @@ export function useOnlinePingPong() {
     sendInput,
     sendGameEvent,
     sendBallSync,
+    sendReady,
     requestRematch,
     setRemoteHandlers,
   };

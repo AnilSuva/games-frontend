@@ -50,6 +50,7 @@ export interface OnlineMiniGolfState {
   winner: MiniGolfPlayer | "draw" | null;
   resultReason?: string;
   playerRoles: Record<string, MiniGolfPlayer>;
+  readyPlayers?: string[];
   rematchRequests: string[];
   maxStrokesPerHole: number;
   holeScores: {
@@ -80,6 +81,7 @@ export function useOnlineMiniGolf() {
   const [gameStateReceivedAtMs, setGameStateReceivedAtMs] = useState<number>(0);
 
   const onRemoteShotRef = useRef<((shot: AuthoritativeShotPayload) => void) | null>(null);
+  const onRemoteReadyRef = useRef<((playerId: string) => void) | null>(null);
 
   const handleServerMessage = useCallback((envelope: ServerEnvelope) => {
     if (envelope.type === "game.state") {
@@ -94,6 +96,11 @@ export function useOnlineMiniGolf() {
       const payload = envelope.payload as Record<string, unknown>;
       if (payload.type === "shot_resolved") {
         onRemoteShotRef.current?.(payload as unknown as AuthoritativeShotPayload);
+      } else if (payload.event === "player_ready") {
+        const data = payload.data as { playerId?: string } | undefined;
+        if (data?.playerId) {
+          onRemoteReadyRef.current?.(data.playerId);
+        }
       }
     } else if (envelope.type === "room.left") {
       setGameState(null);
@@ -201,6 +208,14 @@ export function useOnlineMiniGolf() {
     [isMyTurn, isMatchPaused, multiplayer]
   );
 
+  const sendReady = useCallback(() => {
+    if (!multiplayer.room) return;
+    multiplayer.sendMessage("game.event", {
+      roomId: multiplayer.room.roomId,
+      event: "player_ready",
+    });
+  }, [multiplayer]);
+
   const requestRematch = useCallback(() => {
     if (!multiplayer.room) return;
     multiplayer.sendMessage("game.rematch", {
@@ -219,12 +234,16 @@ export function useOnlineMiniGolf() {
     isDraw,
     winnerColor: gameState?.winner ?? null,
     takeShot,
+    sendReady,
     requestRematch,
     isMatchPaused,
     remainingGraceSeconds,
     disconnectedPlayerId: gameState?.disconnectedPlayerId ?? null,
     setOnRemoteShot: (callback: (shot: AuthoritativeShotPayload) => void) => {
       onRemoteShotRef.current = callback;
+    },
+    setOnRemoteReady: (callback: ((playerId: string) => void) | null) => {
+      onRemoteReadyRef.current = callback;
     },
   };
 }
