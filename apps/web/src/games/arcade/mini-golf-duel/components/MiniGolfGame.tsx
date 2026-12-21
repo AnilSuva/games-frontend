@@ -5,7 +5,6 @@ import type { GameHostProps } from "@/games/common/types";
 import { GameModeSelector, type GameModeOption } from "@/components/game-ui/GameModeSelector";
 import { GameResultPopup } from "@/components/game-ui/GameResultPopup";
 import { GolfLoading } from "./GolfLoading";
-import styles from "./MiniGolf.module.css";
 import { soundManager } from "@/platform/audio";
 import { haptics } from "@/platform/haptics/haptics";
 import { createResultSoundGuard, getResultSound } from "@/games/common/resultSound";
@@ -838,123 +837,134 @@ export default function MiniGolfGame({
     blue: selectedMode === "vs-bot" ? "Bot" : isOnlineActive && online.myPlayerColor === "blue" ? "You" : "Blue",
   };
 
+  if (inModeSelection) {
+    return (
+      <div className="absolute inset-0 flex flex-col items-center overflow-y-auto p-3 sm:p-4 select-none">
+        <GameModeSelector
+          className="my-auto shrink-0"
+          gameTitle="Mini Golf Duel"
+          modes={MINI_GOLF_MODES}
+          onSelectMode={handleModeSelect}
+          onSelectConfiguredMode={handleModeSelect}
+          onScreenChange={(screen) =>
+            onLifecycleChange?.(screen === "config" ? "configuration" : "pre-game")
+          }
+          footer={
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-xs text-[#6b665f]">
+              <p className="w-full text-center font-semibold text-[#1c1917]">
+                Fewest strokes across 9 random holes wins.
+              </p>
+              <span className="flex items-center gap-1.5 font-medium">
+                <span className="h-2 w-2 rounded-full bg-[#e0530a]" />
+                Orange (Player 1)
+              </span>
+              <span>vs</span>
+              <span className="flex items-center gap-1.5 font-medium">
+                <span className="h-2 w-2 rounded-full bg-[#2563eb]" />
+                Blue (Player 2)
+              </span>
+            </div>
+          }
+        />
+      </div>
+    );
+  }
+
+  if (showLobby) {
+    return (
+      <OnlineMatchLobby
+        gameTitle="Mini Golf Duel"
+        connectionState={online.connectionState}
+        room={online.room}
+        errorMessage={online.errorMessage}
+        onCreateRoom={() => online.createRoom()}
+        onJoinRoom={(code) => online.joinRoom(code)}
+        onLeaveRoom={handleReturnToModes}
+        onReturnToModes={handleReturnToModes}
+      />
+    );
+  }
+
   return (
-    <div className={styles.game} data-playing={showPlay}>
-      <div className={styles.valley} aria-hidden="true" />
-      {inModeSelection && (
-        <div className={styles.menu}>
-          <div className={styles.brand}>
-            <h1 aria-hidden="true"><span>Mini Golf</span><b>Duel</b></h1>
-            <div className={styles.green} aria-hidden="true">
-              <i className={styles.flag} />
-              <i className={styles.golfBall} />
+    <div className="mini-golf-game">
+      <div className="mini-golf-valley" aria-hidden="true" />
+      <div className="mini-golf-match">
+        <div className="mini-golf-board" inert={!sceneReady}>
+          <AspectRatioStage
+            aspectRatio={GAME_WIDTH / GAME_HEIGHT}
+            frameClassName="mini-golf-frame"
+            onStageResize={() => phaserGameRef.current?.scale.refresh()}
+          >
+            <div ref={containerRef} className="w-full h-full touch-none" />
+          </AspectRatioStage>
+        </div>
+        <div className="mini-golf-panel" inert={!sceneReady}>
+          <div className="mini-golf-hud">
+            <div className="mini-golf-heading">
+              <div key={currentHole} className="mini-golf-course">
+                <span>Hole {currentHole + 1} / {holeCount} <i /> Par {course.par}</span>
+                <h2>{course.name}</h2>
+              </div>
+              <button type="button" onClick={handleReturnToModes} aria-label="Change Mode">Modes</button>
             </div>
-          </div>
-          <GameModeSelector
-            className={styles.selector}
-            gameTitle="Choose a mode"
-            subtitle="9 random holes · Fewest strokes wins"
-            modes={MINI_GOLF_MODES}
-            onSelectMode={handleModeSelect}
-            onSelectConfiguredMode={handleModeSelect}
-          />
-        </div>
-      )}
-
-      {!inModeSelection && showLobby && (
-        <div className={styles.lobby}>
-          <OnlineMatchLobby
-            gameTitle="Mini Golf Duel"
-            connectionState={online.connectionState}
-            room={online.room}
-            errorMessage={online.errorMessage}
-            onCreateRoom={() => online.createRoom()}
-            onJoinRoom={(code) => online.joinRoom(code)}
-            onLeaveRoom={handleReturnToModes}
-            onReturnToModes={handleReturnToModes}
-          />
-        </div>
-      )}
-
-      {showPlay && (
-        <div className={styles.match}>
-          <div className={styles.board} inert={!sceneReady}>
-            <AspectRatioStage
-              aspectRatio={GAME_WIDTH / GAME_HEIGHT}
-              frameClassName={styles.frame}
-              onStageResize={() => phaserGameRef.current?.scale.refresh()}
-            >
-              <div ref={containerRef} className="w-full h-full touch-none" />
-            </AspectRatioStage>
-          </div>
-          <div className={styles.panel} inert={!sceneReady}>
-            <div className={styles.hud}>
-              <div className={styles.heading}>
-                <div key={currentHole} className={styles.course}>
-                  <span>Hole {currentHole + 1} / {holeCount} <i /> Par {course.par}</span>
-                  <h2>{course.name}</h2>
+            <div className="mini-golf-progress" aria-hidden="true">
+              {Array.from({ length: holeCount }, (_, i) => (
+                <i key={i} data-state={i < completedHoleCount ? "done" : i === currentHole ? "now" : ""} />
+              ))}
+            </div>
+            <div className="mini-golf-scores">
+              {(["orange", "blue"] as const).map(player => (
+                <div key={player} data-color={player} data-active={currentTurn === player && !gameOverResult}
+                  aria-label={`${playerNames[player]} · ${liveStrokes[player]} strokes this hole`}>
+                  <i />
+                  <span>{playerNames[player]}<small>{liveStrokes[player]} this hole</small></span>
+                  <strong>{player === "orange" ? orangeTotalStrokes : blueTotalStrokes}</strong>
                 </div>
-                <button type="button" onClick={handleReturnToModes} aria-label="Change Mode">Modes</button>
-              </div>
-              <div className={styles.progress} aria-hidden="true">
-                {Array.from({ length: holeCount }, (_, i) => (
-                  <i key={i} data-state={i < completedHoleCount ? "done" : i === currentHole ? "now" : ""} />
-                ))}
-              </div>
-              <div className={styles.scores}>
-                {(["orange", "blue"] as const).map(player => (
-                  <div key={player} data-color={player} data-active={currentTurn === player && !gameOverResult}
-                    aria-label={`${playerNames[player]} · ${liveStrokes[player]} strokes this hole`}>
-                    <i />
-                    <span>{playerNames[player]}<small>{liveStrokes[player]} this hole</small></span>
-                    <strong>{player === "orange" ? orangeTotalStrokes : blueTotalStrokes}</strong>
-                  </div>
-                ))}
-              </div>
+              ))}
             </div>
-            <div className={styles.card}>
-              <h3>Scorecard</h3>
-              <div style={{ gridTemplateColumns: `repeat(${holeCount},1fr)` }}>
-                {Array.from({ length: holeCount }, (_, i) => (
-                  <div key={i} data-current={currentHole === i}>
-                    <small>{i + 1}</small>
-                    {(["orange", "blue"] as const).map(player => (
-                      <b key={player} data-color={player}>
-                        {scores[player][i] ?? (i === currentHole ? liveStrokes[player] : "–")}
-                      </b>
-                    ))}
-                  </div>
-                ))}
-              </div>
-            </div>
-            {gameOverResult && isPopupDismissed ? (
-              <button className={styles.replay} onClick={handleRematch}>Rematch</button>
-            ) : (
-              <MiniGolfControlDock
-                canControl={canLocalPlayerControl}
-                aimStep={aimStep}
-                angle={angle}
-                powerRatio={powerRatio}
-                activeTurn={currentTurn}
-                statusText={selectedMode === "online" && online.isMatchPaused
-                  ? `Reconnecting · ${online.remainingGraceSeconds}s left` : dockStatusText}
-                disabled={isPaused}
-                onNudgeAngle={nudgeCurrentAngle}
-                onLockAim={lockCurrentAim}
-                onUnlockAim={unlockCurrentAim}
-                onPowerChange={updatePowerState}
-                onShoot={fireCurrentShot}
-              />
-            )}
           </div>
-          {!sceneReady && (
-            <GolfLoading onRetry={loadFailed ? () => {
-              setLoadFailed(false);
-              setAttempt(n => n + 1);
-            } : undefined} />
+          <div className="mini-golf-card">
+            <h3>Scorecard</h3>
+            <div style={{ gridTemplateColumns: `repeat(${holeCount},1fr)` }}>
+              {Array.from({ length: holeCount }, (_, i) => (
+                <div key={i} data-current={currentHole === i}>
+                  <small>{i + 1}</small>
+                  {(["orange", "blue"] as const).map(player => (
+                    <b key={player} data-color={player}>
+                      {scores[player][i] ?? (i === currentHole ? liveStrokes[player] : "–")}
+                    </b>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+          {gameOverResult && isPopupDismissed ? (
+            <button className="mini-golf-replay" onClick={handleRematch}>Rematch</button>
+          ) : (
+            <MiniGolfControlDock
+              canControl={canLocalPlayerControl}
+              aimStep={aimStep}
+              angle={angle}
+              powerRatio={powerRatio}
+              activeTurn={currentTurn}
+              statusText={selectedMode === "online" && online.isMatchPaused
+                ? `Reconnecting · ${online.remainingGraceSeconds}s left` : dockStatusText}
+              disabled={isPaused}
+              onNudgeAngle={nudgeCurrentAngle}
+              onLockAim={lockCurrentAim}
+              onUnlockAim={unlockCurrentAim}
+              onPowerChange={updatePowerState}
+              onShoot={fireCurrentShot}
+            />
           )}
         </div>
-      )}
+        {!sceneReady && (
+          <GolfLoading onRetry={loadFailed ? () => {
+            setLoadFailed(false);
+            setAttempt(n => n + 1);
+          } : undefined} />
+        )}
+      </div>
 
       {gameOverResult && !isShotInProgress && !isPopupDismissed && (
         <GameResultPopup
@@ -974,7 +984,7 @@ export default function MiniGolfGame({
               ? "#2563eb"
               : null
           }
-          summary={<strong className={styles.result}>
+          summary={<strong className="mini-golf-result">
             {playerNames.orange} {gameOverResult.totalOrange} · {playerNames.blue} {gameOverResult.totalBlue}
           </strong>}
           playAgainText="Rematch"

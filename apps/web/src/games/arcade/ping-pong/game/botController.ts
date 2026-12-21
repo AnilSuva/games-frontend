@@ -1,4 +1,5 @@
 import { GAME_WIDTH, TABLE_MARGIN_X, TABLE_WIDTH, TOP_PADDLE_Y } from "../config/constants";
+import { TABLE_LEFT, TABLE_RIGHT } from "../logic/shotSolver";
 import type { Ball } from "./types";
 
 export interface BotControllerOptions {
@@ -26,6 +27,27 @@ export class PingPongBotController {
     this.currentX = initialX;
     this.targetOffset = 0;
     this.lastDecisionTime = 0;
+  }
+
+  public chooseShot(ballX: number): { targetX: number; powerRatio: number } {
+    let powerRatio: number;
+    let targetX: number;
+
+    if (this.difficulty === "easy") {
+      powerRatio = 0.25 + Math.random() * 0.20;
+      targetX = GAME_WIDTH / 2 + (Math.random() - 0.5) * 110;
+      targetX = Math.max(TABLE_LEFT + 55, Math.min(TABLE_RIGHT - 55, targetX));
+    } else if (this.difficulty === "hard") {
+      powerRatio = 0.65 + Math.random() * 0.27;
+      targetX = ballX > GAME_WIDTH / 2 ? TABLE_LEFT + 42 : TABLE_RIGHT - 42;
+    } else {
+      powerRatio = 0.45 + Math.random() * 0.25;
+      const sideSign = ballX > GAME_WIDTH / 2 ? -1 : 1;
+      targetX = GAME_WIDTH / 2 + sideSign * (50 + Math.random() * 40);
+      targetX = Math.max(TABLE_LEFT + 40, Math.min(TABLE_RIGHT - 40, targetX));
+    }
+
+    return { targetX, powerRatio };
   }
 
   public update(dt: number, ball: Ball | null, paddleWidth: number): number {

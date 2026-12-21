@@ -19,9 +19,12 @@ export interface Paddle {
 export interface Ball {
   x: number;
   y: number;
+  z: number;
   vx: number;
   vy: number;
+  vz: number;
   spin: number;
+  spinAccelX: number;
   zHeight: number;
   zPhase: "paddle_to_bounce" | "bounce_to_paddle";
   startY: number;
@@ -72,6 +75,9 @@ export interface BallSyncPayload {
   scoreOrange: number;
   scoreBlue: number;
   lastBounceAt?: number;
+  z?: number;
+  vz?: number;
+  spinAccelX?: number;
 }
 
 export interface OnlineNetworkingCallbacks {

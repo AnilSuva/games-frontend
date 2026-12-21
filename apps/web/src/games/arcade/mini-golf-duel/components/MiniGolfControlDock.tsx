@@ -2,7 +2,6 @@
 
 import type React from "react";
 import { useCallback, useEffect, useRef } from "react";
-import styles from "./MiniGolf.module.css";
 import { soundManager } from "@/platform/audio";
 import { haptics } from "@/platform/haptics/haptics";
 import type { MiniGolfPlayer } from "../game/types";
@@ -202,15 +201,15 @@ export function MiniGolfControlDock({
   );
 
   return (
-    <div className={styles.dock} data-testid="mini-golf-control-dock" data-color={activeTurn}>
+    <div className="mini-golf-dock" data-testid="mini-golf-control-dock" data-color={activeTurn}>
       {!canControl || disabled ? (
-        <div className={styles.status} role="status"><i />{statusText}</div>
+        <div className="mini-golf-status" role="status"><i />{statusText}</div>
       ) : (
         <>
-          <div className={styles.instruction}>
+          <div className="mini-golf-instruction">
             {aiming ? "Drag on the course to aim" : "Slide to adjust power"}
           </div>
-          <div className={styles.adjust} key={aimStep}>
+          <div className="mini-golf-adjust" key={aimStep}>
             {aiming ? (
               <>
                 {rotateButton(-1)}
@@ -223,7 +222,7 @@ export function MiniGolfControlDock({
                   soundManager.play("buttonClick");
                   onUnlockAim();
                 }} aria-label="Back to aiming">←</button>
-                <div ref={trackRef} className={styles.track} role="slider" tabIndex={0}
+                <div ref={trackRef} className="mini-golf-track" role="slider" tabIndex={0}
                   aria-label="Shot power" aria-valuemin={5} aria-valuemax={100}
                   aria-valuenow={powerPct}
                   onPointerDown={handleTrackPointerDown}
@@ -236,7 +235,7 @@ export function MiniGolfControlDock({
               </>
             )}
           </div>
-          <button type="button" className={styles.action} onClick={() => {
+          <button type="button" className="mini-golf-action" onClick={() => {
             if (aiming) {
               soundManager.play("buttonClick");
               onLockAim();

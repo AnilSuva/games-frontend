@@ -54,4 +54,7 @@ reference/
 # local MCP config with API keys
 .agents/mcp_config.json
 
+# Local video projects, captures and exports
+/Videos/
+
 

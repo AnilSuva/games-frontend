@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "../games/arcade/mini-golf-duel/components/mini-golf.css";
 
 :root {
   --background: #f7f6f2; /* Warm soft ivory */
